@@ -24,7 +24,6 @@ model User {
   tier          Tier           @default(COMMUNITY)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
-  subscription  Subscription?
   oauthAccounts OAuthAccount[]
 }
 
@@ -149,29 +148,4 @@ model ImageAsset {
   updatedAt   DateTime @updatedAt
 
   @@index([roomId, kind])
-}
-
-model Subscription {
-  id            String    @id @default(cuid())
-  userId        String    @unique
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  provider      String    @default("razorpay")
-  customerId    String?
-  providerSubId String?
-  status        String    @default("active")
-  priceKey      String
-  seats         Int       @default(1)
-  periodEnd     DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-
-  @@index([customerId])
-  @@index([providerSubId])
-}
-
-model BillingEvent {
-  id        String   @id @default(cuid())
-  eventId   String   @unique
-  type      String
-  createdAt DateTime @default(now())
 }

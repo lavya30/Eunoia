@@ -171,12 +171,6 @@ export function DocsPage() {
         {/* Right Header Navigation */}
         <div className="flex items-center gap-4 text-xs font-medium">
           <Link
-            href="/pricing"
-            className="hidden sm:inline-block text-gray-600 hover:text-black transition-colors"
-          >
-            Pricing
-          </Link>
-          <Link
             href="/status"
             className="hidden sm:inline-block text-gray-600 hover:text-black transition-colors"
           >
@@ -806,9 +800,6 @@ export function DocsPage() {
         <div className="flex items-center gap-6">
           <Link href="/" className="hover:text-black transition-colors">
             Home
-          </Link>
-          <Link href="/pricing" className="hover:text-black transition-colors">
-            Pricing
           </Link>
           <Link href="/status" className="hover:text-black transition-colors">
             Status

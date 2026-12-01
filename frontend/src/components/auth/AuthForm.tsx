@@ -372,7 +372,7 @@ export function AuthForm({
               <span className="auth-live-ping" aria-hidden="true" />
               <span className="auth-live-core" aria-hidden="true" />
             </span>
-            Open core · D2 native · sub-50ms sync
+            Open source · D2 native · sub-50ms sync
           </span>
         </BlurFade>
 

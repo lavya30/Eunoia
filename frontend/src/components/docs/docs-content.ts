@@ -31,8 +31,6 @@ export interface EngineInfo {
   id: 'dagre' | 'elk' | 'tala';
   name: string;
   badge: string;
-  availability:
-    'Community (Free)' | 'Standard (Free / Pro)' | 'Pro / Enterprise';
   tagline: string;
   summary: string;
   characteristics: string[];
@@ -264,7 +262,6 @@ export const LAYOUT_ENGINES: EngineInfo[] = [
     id: 'dagre',
     name: 'Dagre Layout',
     badge: 'Fast & Classic',
-    availability: 'Community (Free)',
     tagline:
       'Standard hierarchical graph layout engine for directed acyclic pipelines.',
     summary:
@@ -290,7 +287,6 @@ export const LAYOUT_ENGINES: EngineInfo[] = [
     id: 'elk',
     name: 'ELK (Eclipse Layout Kernel)',
     badge: 'Orthogonal & Complex',
-    availability: 'Standard (Free / Pro)',
     tagline:
       'Advanced constraint-based solver with orthogonal channel edge routing.',
     summary:
@@ -315,7 +311,6 @@ export const LAYOUT_ENGINES: EngineInfo[] = [
     id: 'tala',
     name: 'TALA (Terrastruct Architecture)',
     badge: 'Human-Designed Feel',
-    availability: 'Pro / Enterprise',
     tagline:
       'Proprietary layout solver handcrafted specifically for software architecture diagrams.',
     summary:
@@ -599,7 +594,7 @@ export const ENV_VARS_DOC = [
     required: false,
     defaultVal: 'None',
     description:
-      'OpenAI-compatible API key enabling POST /api/ai/generate (natural-language → D2) with monthly per-tier quotas.',
+      'OpenAI-compatible API key enabling POST /api/ai/generate (natural-language → D2) with monthly per-user quotas.',
   },
   {
     name: 'OIDC_ISSUER / OIDC_CLIENT_ID / OIDC_CLIENT_SECRET / OIDC_REDIRECT_URL',

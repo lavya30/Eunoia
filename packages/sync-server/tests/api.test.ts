@@ -3,11 +3,6 @@ import * as encoding from 'lib0/encoding';
 import WebSocket from 'ws';
 import * as syncProtocol from 'y-protocols/sync';
 import * as Y from 'yjs';
-import {
-  assertEngineAllowed,
-  assertNodeCountAllowed,
-  TierUpgradeError,
-} from '../src/d2-compiler.js';
 import { MemoryImageStore, MemoryR2Client } from '../src/images.js';
 import { createSyncServer, type SyncServer } from '../src/index.js';
 import { Room } from '../src/Room.js';
@@ -122,29 +117,15 @@ describe('HTTP API', () => {
     ).toBe(true);
   });
 
-  test('rejects Pro-only engines for Community callers', async () => {
+  test('accepts all supported engines for new callers', async () => {
     for (const engine of ['elk', 'tala']) {
       const response = await fetch(`${baseUrl}/api/compile`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ source: 'a -> b', engine }),
       });
-      expect(response.status).toBe(403);
-      const payload = (await response.json()) as Record<string, unknown>;
-      expect(payload.code).toBe('TIER_UPGRADE_REQUIRED');
+      expect(response.status).toBe(200);
     }
-  });
-
-  test('ignores a client-asserted Pro tier without a room', async () => {
-    const response = await fetch(`${baseUrl}/api/compile`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ source: 'a -> b', engine: 'tala', tier: 'PRO' }),
-    });
-    expect(response.status).toBe(403);
-    expect(((await response.json()) as Record<string, unknown>).code).toBe(
-      'TIER_UPGRADE_REQUIRED',
-    );
   });
 
   test('rejects unknown engines and rooms', async () => {
@@ -167,8 +148,6 @@ describe('HTTP API', () => {
   });
 
   test('resolves the tier from the room for Pro compiles', async () => {
-    // HTTP creation caps tiers at the caller's, so PRO fixtures go through
-    // the trusted manager layer (as a DB edit would).
     const room = await app.manager.createRoom({
       name: 'Pro diagrams',
       tier: 'PRO',
@@ -194,40 +173,6 @@ describe('HTTP API', () => {
     expect(payload.nodes.length).toBeGreaterThan(0);
   });
 
-  test("rejects room tiers above the caller's on creation", async () => {
-    const response = await fetch(`${baseUrl}/api/rooms`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Sneaky', tier: 'PRO' }),
-    });
-    expect(response.status).toBe(403);
-    expect(((await response.json()) as Record<string, unknown>).code).toBe(
-      'TIER_UPGRADE_REQUIRED',
-    );
-  });
-});
-
-describe('D2 tier limits', () => {
-  test('allows dagre on every tier and elk/tala on Pro and Enterprise', () => {
-    expect(() => assertEngineAllowed('dagre', 'COMMUNITY')).not.toThrow();
-    expect(() => assertEngineAllowed('elk', 'PRO')).not.toThrow();
-    expect(() => assertEngineAllowed('tala', 'ENTERPRISE')).not.toThrow();
-    expect(() => assertEngineAllowed('elk', 'COMMUNITY')).toThrow(
-      TierUpgradeError,
-    );
-    expect(() => assertEngineAllowed('tala', 'COMMUNITY')).toThrow(
-      TierUpgradeError,
-    );
-  });
-
-  test('caps Community diagrams at the node limit', () => {
-    expect(() => assertNodeCountAllowed(30, 'COMMUNITY', 30)).not.toThrow();
-    expect(() => assertNodeCountAllowed(31, 'COMMUNITY', 30)).toThrow(
-      TierUpgradeError,
-    );
-    expect(() => assertNodeCountAllowed(500, 'PRO', 30)).not.toThrow();
-    expect(() => assertNodeCountAllowed(500, 'ENTERPRISE', 30)).not.toThrow();
-  });
 });
 
 describe('Room images', () => {
@@ -1045,18 +990,6 @@ describe('Room updates', () => {
     );
   });
 
-  test("caps tiers at the caller's tier", async () => {
-    const response = await patch(
-      `/api/rooms/${openId}`,
-      { tier: 'ENTERPRISE' },
-      userToken,
-    );
-    expect(response.status).toBe(403);
-    expect(((await response.json()) as Record<string, unknown>).code).toBe(
-      'TIER_UPGRADE_REQUIRED',
-    );
-  });
-
   test('sets, replaces, and clears passwords', async () => {
     const set = await patch(
       `/api/rooms/${openId}`,
@@ -1319,16 +1252,6 @@ describe('User auth', () => {
     expect(room.ownerId).toBe(user.id);
     expect(room.tier).toBe('COMMUNITY');
 
-    // Tiers above the caller's are rejected, and forged owners ignored.
-    const escalate = await post(
-      '/api/rooms',
-      { name: 'Sneaky', tier: 'ENTERPRISE', ownerId: 'victim' },
-      token,
-    );
-    expect(escalate.status).toBe(403);
-    expect(((await escalate.json()) as Record<string, unknown>).code).toBe(
-      'TIER_UPGRADE_REQUIRED',
-    );
 
     // Anonymous creation still defaults as before.
     const anon = await post('/api/rooms', { name: 'Anon' });
@@ -1479,45 +1402,4 @@ describePg('Prisma store safety', () => {
     }
   });
 
-  test('PrismaBillingStore lookups by userId and providerSubId', async () => {
-    const { PrismaClient } = await import('@prisma/client');
-    const { PrismaSubscriptionStore } = await import('../src/billing-store.js');
-    const prisma = new PrismaClient({ datasources: { db: { url: pgUrl } } });
-    try {
-      const billingStore = new PrismaSubscriptionStore(prisma);
-      const testUserId = `pg-user-${Date.now()}`;
-      const subId = `pg-sub-${Date.now()}`;
-
-      await prisma.user.create({
-        data: {
-          id: testUserId,
-          email: `${testUserId}@example.com`,
-          tier: 'COMMUNITY',
-        },
-      });
-
-      const upserted = await billingStore.upsertByUserId({
-        userId: testUserId,
-        provider: 'razorpay',
-        customerId: `cus-${testUserId}`,
-        providerSubId: subId,
-        status: 'active',
-        priceKey: 'pro',
-        seats: 2,
-      });
-      expect(upserted.userId).toBe(testUserId);
-
-      const byUser = await billingStore.findByUserId(testUserId);
-      expect(byUser?.providerSubId).toBe(subId);
-
-      const bySub = await billingStore.findByProviderSubId(subId);
-      expect(bySub?.userId).toBe(testUserId);
-      expect(bySub?.customerId).toBe(`cus-${testUserId}`);
-
-      await prisma.subscription.deleteMany({ where: { userId: testUserId } });
-      await prisma.user.delete({ where: { id: testUserId } });
-    } finally {
-      await prisma.$disconnect();
-    }
-  });
 });

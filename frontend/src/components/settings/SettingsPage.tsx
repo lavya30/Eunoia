@@ -186,23 +186,9 @@ export function SettingsPage() {
                 ) : null}
               </div>
               <div style={{ color: '#6b6d85', marginTop: 4 }}>
-                Tier {session.user.tier ?? 'COMMUNITY'} · session expires{' '}
-                {new Date(session.expiresAt).toLocaleString()}
+                Session expires {new Date(session.expiresAt).toLocaleString()}
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <Link
-                  href="/billing"
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: 10,
-                    background: '#2458a6',
-                    color: '#fff',
-                    fontWeight: 600,
-                    fontSize: 13,
-                  }}
-                >
-                  Billing
-                </Link>
                 <Link
                   href="/forgot"
                   style={{

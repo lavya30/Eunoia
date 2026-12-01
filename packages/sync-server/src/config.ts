@@ -40,10 +40,6 @@ const envSchema = z.object({
   OIDC_CLIENT_SECRET: z.string().optional(),
   OIDC_REDIRECT_URL: z.string().url().optional(),
   FRONTEND_BASE_URL: z.string().url().optional(),
-  RAZORPAY_KEY_ID: z.string().optional(),
-  RAZORPAY_KEY_SECRET: z.string().optional(),
-  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
-  RAZORPAY_PLAN_PRO: z.string().optional(),
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
     .default('development'),
@@ -88,10 +84,6 @@ export type Config = {
   oidcClientSecret?: string;
   oidcRedirectUrl?: string;
   frontendBaseUrl?: string;
-  razorpayKeyId?: string;
-  razorpayKeySecret?: string;
-  razorpayWebhookSecret?: string;
-  razorpayPlanPro?: string;
   nodeEnv: 'development' | 'test' | 'production';
 };
 
@@ -198,10 +190,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     oidcClientSecret: parsed.OIDC_CLIENT_SECRET,
     oidcRedirectUrl: parsed.OIDC_REDIRECT_URL,
     frontendBaseUrl: parsed.FRONTEND_BASE_URL,
-    razorpayKeyId: parsed.RAZORPAY_KEY_ID,
-    razorpayKeySecret: parsed.RAZORPAY_KEY_SECRET,
-    razorpayWebhookSecret: parsed.RAZORPAY_WEBHOOK_SECRET,
-    razorpayPlanPro: parsed.RAZORPAY_PLAN_PRO,
     nodeEnv: parsed.NODE_ENV,
   };
 }

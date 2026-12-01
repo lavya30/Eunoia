@@ -2,8 +2,7 @@
 
 Small Go HTTP wrapper around `github.com/d2lang/d2`'s layout engines (dagre,
 elk, tala — all bundled in-process). The sync server forwards
-`POST /api/compile` here when `D2_COMPILER_URL` is configured. Tier gating
-(Community = dagre only, PRO+ = elk/tala) lives in the sync server.
+`POST /api/compile` here when `D2_COMPILER_URL` is configured.
 
 ## API
 

@@ -8,7 +8,7 @@
 //
 // Supported engines are dagre (default), elk, and tala — all bundled
 // in-process via the d2 module. Unknown engines are rejected with
-// INVALID_ENGINE; tier gating stays authoritative in the sync server.
+// INVALID_ENGINE.
 package main
 
 import (

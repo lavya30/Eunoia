@@ -1,864 +1,857 @@
 'use client';
-import { BlurFade } from '@/components/ui/blur-fade';
-import { TextAnimate } from '@/components/ui/text-animate';
-import { AnimatedShinyText } from '@/components/ui/animated-shiny-text';
-import {
-  Terminal,
-  AnimatedSpan,
-  TypingAnimation,
-} from '@/components/ui/terminal';
-import { MagicCard } from '@/components/ui/magic-card';
-import { NumberTicker } from '@/components/ui/number-ticker';
-import { AnimatedList } from '@/components/ui/animated-list';
-import { Safari } from '@/components/ui/safari';
-import { AnimatedBeam } from '@/components/ui/animated-beam';
-import { BorderBeam } from '@/components/ui/border-beam';
-import { Highlighter } from '@/components/ui/highlighter';
-import { OrbitingCircles } from '@/components/ui/orbiting-circles';
-import { Tree, Folder, File } from '@/components/ui/file-tree';
-import { WordRotate } from '@/components/ui/word-rotate';
-import { ScrollProgress } from '@/components/ui/scroll-progress';
-import { SpinningText } from '@/components/ui/spinning-text';
-import { useRef, useState, type ReactNode } from 'react';
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { DiaTextReveal } from '@/components/ui/dia-text-reveal';
+import {
+  ArrowRight,
+  Check,
+  Code2,
+  Compass,
+  Download,
+  FileCode,
+  FileText,
+  Folder,
+  FolderOpen,
+  Github,
+  Layers,
+  Layout,
+  Link2,
+  Menu,
+  PenTool,
+  Shapes,
+  ShieldCheck,
+  Terminal,
+  Users,
+  X,
+} from 'lucide-react';
 import './landing.css';
 
-/* ─── SVG Icons (Self-Contained & Optimized) ─── */
-const ArrowRight = ({ size = 16 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M5 12h14" />
-    <path d="m12 5 7 7-7 7" />
-  </svg>
-);
+interface RoomFileEntry {
+  id: string;
+  folder: 'diagrams' | 'exports';
+  name: string;
+  meta: string;
+  command: string;
+  lines: Array<{ text: string; tone?: 'muted' | 'accent' | 'ok' | 'ink' }>;
+}
 
-const ChevronDown = ({ size = 16 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="m6 9 6 6 6-6" />
-  </svg>
-);
+const ROOM_FILES: RoomFileEntry[] = [
+  {
+    id: 'infra.d2',
+    folder: 'diagrams',
+    name: 'infra.d2',
+    meta: '4.1 KB',
+    command: '$ eunoia compile infra.d2 --target canvas',
+    lines: [
+      { text: 'parsing D2 source ... 42 nodes, 68 edges', tone: 'muted' },
+      {
+        text: 'reconciling AST -> native vector objects (diff: +6 -2)',
+        tone: 'ink',
+      },
+      { text: 'layout 312 ms · snapshot compressed 12.4 KB', tone: 'ink' },
+      {
+        text: 'canvas updated — last valid view preserved on error',
+        tone: 'ok',
+      },
+    ],
+  },
+  {
+    id: 'board.snapshot',
+    folder: 'diagrams',
+    name: 'board.snapshot',
+    meta: '12.4 KB',
+    command: '$ eunoia inspect board.snapshot',
+    lines: [
+      { text: 'room: incident-room · engine: Yjs v13.6', tone: 'muted' },
+      { text: 'vector shapes: 42 · connectors: 68 · freehand: 9', tone: 'ink' },
+      { text: 'last checkpoint: 18s ago · PostgreSQL persisted', tone: 'ok' },
+    ],
+  },
+  {
+    id: 'presence.json',
+    folder: 'diagrams',
+    name: 'presence.json',
+    meta: 'live',
+    command: '$ eunoia peers --room incident-room',
+    lines: [
+      { text: '2 active editors connected via WebSocket', tone: 'muted' },
+      {
+        text: 'Anya (editing api-gateway) · cursor (640, 280) · 24 ms',
+        tone: 'accent',
+      },
+      {
+        text: 'Jonas (reviewing d2 panel) · cursor (1120, 410) · 31 ms',
+        tone: 'ink',
+      },
+    ],
+  },
+  {
+    id: 'service-map.svg',
+    folder: 'exports',
+    name: 'service-map.svg',
+    meta: 'SVG',
+    command: '$ eunoia export incident-room --format svg',
+    lines: [
+      { text: 'bounding box: 1640 x 980 · embedded fonts: Geist', tone: 'muted' },
+      { text: 'wrote exports/service-map.svg (38.2 KB)', tone: 'ok' },
+    ],
+  },
+  {
+    id: 'notes.md',
+    folder: 'exports',
+    name: 'notes.md',
+    meta: '2.0 KB',
+    command: '$ cat exports/notes.md',
+    lines: [
+      { text: '# Incident 204 — Edge timeout mitigation', tone: 'ink' },
+      {
+        text: '1. Split gateway health checks from primary pool',
+        tone: 'muted',
+      },
+      {
+        text: '2. Verify D2 route diff before updating runbook diagram',
+        tone: 'muted',
+      },
+    ],
+  },
+];
 
-const Github = ({ size = 16 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
-    <path d="M9 18c-4.51 2-5-2-7-2" />
-  </svg>
-);
+const HERO_SPECS = [
+  { value: '60 FPS', label: 'Pan and zoom at 3,000+ shapes' },
+  { value: '<50 ms', label: 'Peer sync via Yjs CRDTs' },
+  { value: '3,000+', label: 'Native vector objects' },
+  { value: '<500 ms', label: 'D2 compile and render' },
+];
 
-const Globe2 = ({ size = 16 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <circle cx="12" cy="12" r="10" />
-    <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
-    <path d="M2 12h20" />
-  </svg>
-);
+const ROOM_ACTIVITY = [
+  {
+    text: 'Anya moved api-gateway to edge',
+    time: '2s',
+    status: '#2458a6',
+  },
+  {
+    text: 'Jonas compiled D2 · 42 nodes',
+    time: '18s',
+    status: '#217a59',
+  },
+  {
+    text: 'Priya added incident note',
+    time: '41s',
+    status: '#94600b',
+  },
+  {
+    text: 'Snapshot saved · 12.4 KB',
+    time: '1m',
+    status: '#68737d',
+  },
+];
 
-const Menu = ({ size = 24 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <line x1="4" x2="20" y1="12" y2="12" />
-    <line x1="4" x2="20" y1="6" y2="6" />
-    <line x1="4" x2="20" y1="18" y2="18" />
-  </svg>
-);
-
-const MessageCircle = ({ size = 17 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
-  </svg>
-);
-
-const X = ({ size = 24 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M18 6 6 18" />
-    <path d="m6 6 12 12" />
-  </svg>
-);
-
-const Zap = ({ size = 16 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
-  </svg>
-);
-
-const Check = ({ size = 14 }: { size?: number }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M20 6 9 17l-5-5" />
-  </svg>
-);
-
-/* ─── Assets (Local Static Files) ─── */
-const assets = {
-  doodles: '/images/home-hero.svg',
-  pen: '/images/pen-tip.svg',
-  bulb: '/images/bulb_icon.svg',
-  collab: '/images/collaborate_arrows_icon.svg',
-  target: '/images/target_arrow_icon.svg',
-  stars: '/images/stars_icon.svg',
-  hand: '/images/hand_easy_icon.svg',
-  logoIcon: '/images/logo_icon.svg',
-  playground: '/images/editor_playground.png',
+const STACK_LAYERS = {
+  authoring: [
+    { name: 'D2', role: 'Declarative diagram compiler' },
+    { name: 'Yjs', role: 'Conflict-free room state' },
+    { name: 'Monaco', role: 'In-room source editor' },
+  ],
+  platform: [
+    { name: 'Next.js', role: 'Canvas & workspace client' },
+    { name: 'PostgreSQL', role: 'Versioned board snapshots' },
+    { name: 'Redis', role: 'Presence & room pub/sub' },
+    { name: 'Bun', role: 'Low-latency sync server' },
+  ],
 };
 
-function Button({
-  children,
-  kind = 'primary',
-  href = '#',
-}: {
-  children: ReactNode;
-  kind?: 'primary' | 'secondary';
-  href?: string;
-}) {
+function EunoiaMark({ size = 28 }: { size?: number }) {
   return (
-    <a
-      href={href}
-      className={`eunoia-button ${
-        kind === 'secondary' ? 'eunoia-button--secondary' : ''
-      }`}
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      aria-hidden="true"
     >
-      {children}
-    </a>
-  );
-}
-
-/* ─── Magic UI: live collaboration beam demo ─── */
-function CollabBeamDemo() {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const userARef = useRef<HTMLDivElement>(null);
-  const userBRef = useRef<HTMLDivElement>(null);
-  const roomRef = useRef<HTMLDivElement>(null);
-
-  return (
-    <div
-      ref={containerRef}
-      className="relative mx-auto flex w-full max-w-3xl items-center justify-between gap-4 rounded-2xl border border-[#e7e6ef] bg-white/80 px-6 py-10 shadow-[0_18px_36px_rgba(74,71,106,0.10)] backdrop-blur sm:px-10"
-    >
-      <div
-        ref={userARef}
-        className="relative z-10 flex flex-col items-center gap-2"
-      >
-        <div className="grid size-14 place-items-center rounded-full border-2 border-[#2458a6] bg-[#e8eef6] text-lg font-extrabold text-[#1d252d]">
-          AK
-        </div>
-        <span className="text-xs font-bold text-[#1d252d]">Anya · editing</span>
-        <span className="flex items-center gap-1 rounded-full bg-[#d8ffdf] px-2 py-0.5 text-[11px] font-bold text-[#1d252d]">
-          <span className="size-1.5 rounded-full bg-green-500" /> live
-        </span>
-      </div>
-
-      <div
-        ref={roomRef}
-        className="relative z-10 flex flex-col items-center gap-2"
-      >
-        <div className="grid size-20 place-items-center rounded-2xl bg-[#2458a6] text-white shadow-[0_8px_24px_rgba(36,88,166,0.45)]">
-          <svg width="34" height="34" viewBox="0 0 32 32" fill="none">
-            <path
-              d="M9 16H23M16 9V23M11 11L21 21M21 11L11 21"
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
-        <span className="text-xs font-bold text-[#1d252d]">incident-room</span>
-        <span className="font-mono text-[11px] text-[#68737d]">
-          &lt;50ms sync · Yjs
-        </span>
-      </div>
-
-      <div
-        ref={userBRef}
-        className="relative z-10 flex flex-col items-center gap-2"
-      >
-        <div className="grid size-14 place-items-center rounded-full border-2 border-[#ffb005] bg-[#fff4c9] text-lg font-extrabold text-[#1d252d]">
-          JO
-        </div>
-        <span className="text-xs font-bold text-[#1d252d]">
-          Jonas · reviewing
-        </span>
-        <span className="flex items-center gap-1 rounded-full bg-[#fff4c9] px-2 py-0.5 text-[11px] font-bold text-[#1d252d]">
-          <span className="size-1.5 rounded-full bg-amber-500" /> cursor
-        </span>
-      </div>
-
-      <AnimatedBeam
-        containerRef={containerRef}
-        fromRef={userARef}
-        toRef={roomRef}
-        curvature={-60}
-
-        gradientStartColor="#2458a6"
-        gradientStopColor="#22c55e"
-        pathColor="#e2e1ea"
+      <rect width="32" height="32" rx="6" fill="#2458a6" />
+      <path
+        d="M9 16H23M16 9V23M11 11L21 21M21 11L11 21"
+        stroke="#FFFFFF"
+        strokeWidth="2.25"
+        strokeLinecap="round"
       />
-      <AnimatedBeam
-        containerRef={containerRef}
-        fromRef={roomRef}
-        toRef={userBRef}
-
-        curvature={-60}
-        gradientStartColor="#22c55e"
-        gradientStopColor="#ffb005"
-        pathColor="#e2e1ea"
-        reverse
-      />
-    </div>
+    </svg>
   );
 }
 
-/* ─── Magic UI: live room activity feed ─── */
-function ActivityFeed() {
-  const items = [
-    { name: 'Anya moved api-gateway → edge', time: '2s', color: '#2458a6' },
-    { name: 'Jonas compiled D2 · 42 nodes', time: '18s', color: '#22c55e' },
-    { name: 'Priya added incident note', time: '41s', color: '#ffb005' },
-    { name: 'Snapshot saved · 12.4 KB', time: '1m', color: '#0ea5e9' },
-  ];
-  return (
-    <AnimatedList delay={1400} className="w-full max-w-md gap-3">
-      {items.map((n) => (
-        <div
-          key={n.name}
-          className="flex w-full items-center gap-3 rounded-xl border border-[#e7e6ef] bg-white px-4 py-3 shadow-sm"
-        >
-          <span
-            className="grid size-8 shrink-0 place-items-center rounded-full text-white"
-            style={{ background: n.color }}
-          >
-            <Zap size={14} />
-          </span>
-          <div className="min-w-0 flex-1 text-left">
-            <p className="truncate text-sm font-bold text-[#1d252d]">
-              {n.name}
-            </p>
-            <p className="font-mono text-[11px] text-[#68737d]">
-              {n.time} ago · synced
-            </p>
-          </div>
-          <Check size={14} />
-        </div>
-      ))}
-    </AnimatedList>
-  );
-}
-
-/* ─── Magic UI: D2 terminal demo ─── */
-function D2TerminalDemo() {
-  return (
-    <Terminal className="max-w-xl border-[#e7e6ef] bg-[#0d0d1a] text-left shadow-[0_18px_36px_rgba(74,71,106,0.25)]">
-      <TypingAnimation duration={28} className="text-[#9df0c0]">
-        $ eunoia compile infra.d2 --target canvas
-      </TypingAnimation>
-      <AnimatedSpan className="text-neutral-400">
-        <span>▸ parsing D2 source … 42 nodes, 68 edges</span>
-      </AnimatedSpan>
-      <AnimatedSpan className="text-neutral-300">
-        <span>
-          ▸ reconciling AST →{' '}
-          <span className="text-[#9df0c0]">native vector objects</span> (diff:
-          +6 −2)
-        </span>
-      </AnimatedSpan>
-      <AnimatedSpan className="text-neutral-300">
-        <span>
-          ▸ render <span className="font-bold text-white">312ms</span> ·
-          snapshot compressed <span className="text-[#ffb005]">12.4 KB</span>
-        </span>
-      </AnimatedSpan>
-      <AnimatedSpan className="text-[#9df0c0]">
-        <span>✓ canvas updated — last valid view kept on error</span>
-      </AnimatedSpan>
-    </Terminal>
-  );
-}
-
-/* ─── Magic UI: room file tree (engineering vernacular for the D2 section) ─── */
-function RoomFileTree() {
-  const [selected, setSelected] = useState('infra.d2');
-  const files = [
-    { name: 'infra.d2', meta: '4.1 KB' },
-    { name: 'board.snapshot', meta: '12.4 KB' },
-    { name: 'presence.json', meta: 'live' },
-  ];
-  return (
-    <Tree label="Room files" className="w-full max-w-xs">
-      <Folder name="incident-room" defaultOpen badge="synced">
-        <Folder name="diagrams" defaultOpen>
-          {files.map((f) => (
-            <File
-              key={f.name}
-              name={f.name}
-              meta={f.meta}
-              selected={selected === f.name}
-              onSelect={() => setSelected(f.name)}
-            />
-          ))}
-        </Folder>
-        <Folder name="exports">
-          <File
-            name="service-map.svg"
-            meta="SVG"
-            selected={selected === 'service-map.svg'}
-            onSelect={() => setSelected('service-map.svg')}
-          />
-          <File
-            name="notes.md"
-            meta="2 KB"
-            selected={selected === 'notes.md'}
-            onSelect={() => setSelected('notes.md')}
-          />
-        </Folder>
-      </Folder>
-    </Tree>
-  );
-}
-
-/* ─── Magic UI: open-plumbing orbit (the stack, orbiting the product) ─── */
-function TechOrbit() {
-  const chip =
-    'border border-[#e2e1ea] bg-white px-3 py-1.5 text-[12px] font-extrabold whitespace-nowrap text-[#1d252d] shadow-sm';
-  return (
-    <div
-      className="relative mx-auto flex h-[420px] w-full max-w-2xl items-center justify-center sm:h-[480px]"
-      role="img"
-      aria-label="Eunoia at the center, orbited by D2, Yjs, Monaco, PostgreSQL, Redis, and Next.js"
-    >
-      {/* center: the product */}
-      <div className="absolute top-1/2 left-1/2 z-10 grid size-20 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-2xl bg-[#2458a6] shadow-[0_8px_24px_rgba(36,88,166,0.45)]">
-        <svg
-          width="34"
-          height="34"
-          viewBox="0 0 32 32"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M9 16H23M16 9V23M11 11L21 21M21 11L11 21"
-            stroke="#FFFFFF"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-      {/* inner ring: authoring */}
-      <OrbitingCircles
-        radius={110}
-        duration={24}
-        iconSize={40}
-        className={chip}
-      >
-        <span>D2</span>
-        <span>Yjs</span>
-        <span>Monaco</span>
-      </OrbitingCircles>
-      {/* outer ring: platform */}
-      <OrbitingCircles
-        radius={175}
-        duration={36}
-        reverse
-        iconSize={40}
-        className={chip}
-      >
-        <span>PostgreSQL</span>
-        <span>Redis</span>
-        <span>Next.js</span>
-        <span>Bun</span>
-      </OrbitingCircles>
-    </div>
-  );
-}
-
-function FeatureStep({
-  icon,
+function FeatureSheet({
+  sheet,
   tag,
   title,
   intro,
+  icon,
   children,
   last = false,
-  delay = 0,
 }: {
-  icon: string;
+  sheet: string;
   tag: string;
   title: string;
   intro: string;
+  icon: ReactNode;
   children: ReactNode;
   last?: boolean;
-  delay?: number;
 }) {
   return (
-    <BlurFade delay={delay} inView>
-      <article
-        className={`eunoia-feature-step ${
-          last ? 'eunoia-feature-step--last' : ''
-        }`}
-      >
-        <div className="eunoia-feature-rail" aria-hidden="true">
-          <Image src={icon} width={51} height={51} alt="" />
-        </div>
-        <span className="eunoia-drawn-label">{tag}</span>
-        <TextAnimate as="h2" by="word" animation="blurInUp" startOnView once>
-          {title}
-        </TextAnimate>
-        <h4>{intro}</h4>
-        {children}
-      </article>
-    </BlurFade>
+    <article
+      className={`eunoia-rail-item ${last ? 'eunoia-rail-item--last' : ''}`}
+    >
+      <div className="eunoia-rail-node" aria-hidden="true">
+        {icon}
+      </div>
+      <p className="m-0 font-mono text-[12px] leading-4 text-[#68737d] tabular-nums">
+        <span className="text-[#2458a6]">{sheet}</span> · {tag}
+      </p>
+      <h2 className="mt-2 text-[28px] font-medium leading-[1.15] tracking-[-0.025em] text-[#1d252d] sm:text-[36px]">
+        {title}
+      </h2>
+      <p className="mt-3 max-w-[660px] text-[16px] leading-[1.6] text-[#535e68]">
+        {intro}
+      </p>
+      <div className="mt-8">{children}</div>
+    </article>
   );
 }
 
-function DoodleSection({
-  children,
-  className = '',
-}: {
-  children: ReactNode;
-  className?: string;
-}) {
+function SyncSchematic() {
   return (
-    <section className={`eunoia-doodle-section ${className}`}>
-      <Image
-        className="eunoia-doodle-bg"
-        src={assets.doodles}
-        width={1294}
-        height={398}
-        alt=""
-      />
-      {children}
-    </section>
+    <div className="rounded-[12px] border border-[#deded8] bg-[#fffefa] p-6 sm:p-8">
+      <div className="flex flex-col items-stretch gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-0">
+        {/* Peer A */}
+        <div className="flex items-center gap-3 rounded-[8px] border border-[#deded8] bg-[#f7f6f2] px-4 py-3 sm:min-w-[192px]">
+          <div className="grid size-9 shrink-0 place-items-center rounded-[6px] border border-[#b9c9df] bg-[#e8eef6] font-mono text-[12px] font-medium text-[#1d252d]">
+            AK
+          </div>
+          <div className="min-w-0">
+            <p className="m-0 text-[14px] font-medium leading-5 text-[#1d252d]">
+              Anya
+            </p>
+            <p className="m-0 flex items-center gap-1.5 font-mono text-[12px] leading-4 text-[#535e68]">
+              <span className="inline-block size-1.5 rounded-full bg-[#217a59]" />
+              editing · live
+            </p>
+          </div>
+        </div>
+
+        {/* Construction connector */}
+        <div
+          className="hidden h-px flex-1 bg-[#b9c9df] sm:block"
+          aria-hidden="true"
+        />
+
+        {/* Room hub */}
+        <div className="flex items-center gap-3 rounded-[8px] border border-[#b9c9df] bg-[#e8eef6]/60 px-4 py-3 sm:min-w-[216px]">
+          <EunoiaMark size={36} />
+          <div className="min-w-0">
+            <p className="m-0 font-mono text-[13px] font-medium leading-5 text-[#1d252d]">
+              incident-room
+            </p>
+            <p className="m-0 font-mono text-[12px] leading-4 text-[#2458a6] tabular-nums">
+              &lt;50 ms · Yjs CRDT
+            </p>
+          </div>
+        </div>
+
+        {/* Construction connector */}
+        <div
+          className="hidden h-px flex-1 bg-[#b9c9df] sm:block"
+          aria-hidden="true"
+        />
+
+        {/* Peer B */}
+        <div className="flex items-center gap-3 rounded-[8px] border border-[#deded8] bg-[#f7f6f2] px-4 py-3 sm:min-w-[192px]">
+          <div className="grid size-9 shrink-0 place-items-center rounded-[6px] border border-[#deded8] bg-[#fffefa] font-mono text-[12px] font-medium text-[#1d252d]">
+            JO
+          </div>
+          <div className="min-w-0">
+            <p className="m-0 text-[14px] font-medium leading-5 text-[#1d252d]">
+              Jonas
+            </p>
+            <p className="m-0 flex items-center gap-1.5 font-mono text-[12px] leading-4 text-[#535e68]">
+              <span className="inline-block size-1.5 rounded-full bg-[#94600b]" />
+              reviewing · cursor
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ActivityLog() {
+  return (
+    <div className="overflow-hidden rounded-[12px] border border-[#deded8] bg-[#fffefa]">
+      <div className="flex items-center justify-between border-b border-[#deded8] bg-[#f0efe9] px-4 py-2.5">
+        <span className="font-mono text-[12px] text-[#535e68]">
+          Room event log
+        </span>
+        <span className="font-mono text-[12px] text-[#68737d]">Yjs sync</span>
+      </div>
+      <ul className="m-0 list-none divide-y divide-[#deded8] p-0">
+        {ROOM_ACTIVITY.map((item) => (
+          <li
+            key={item.text}
+            className="flex min-h-[44px] items-center justify-between gap-3 px-4 py-2.5"
+          >
+            <span className="flex min-w-0 items-center gap-3 text-[14px] text-[#1d252d]">
+              <span
+                className="size-2 shrink-0 rounded-full"
+                style={{ backgroundColor: item.status }}
+                aria-hidden="true"
+              />
+              <span className="truncate">{item.text}</span>
+            </span>
+            <span className="shrink-0 font-mono text-[12px] text-[#68737d] tabular-nums">
+              {item.time} ago
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function D2WorkspaceSpecimen() {
+  const [selectedId, setSelectedId] = useState<string>('infra.d2');
+  const activeFile =
+    ROOM_FILES.find((f) => f.id === selectedId) ?? ROOM_FILES[0];
+  const diagramFiles = ROOM_FILES.filter((f) => f.folder === 'diagrams');
+  const exportFiles = ROOM_FILES.filter((f) => f.folder === 'exports');
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-12">
+      {/* File explorer */}
+      <div
+        role="tree"
+        aria-label="Room files"
+        className="rounded-[12px] border border-[#deded8] bg-[#fffefa] p-4 lg:col-span-5"
+      >
+        <div className="mb-3 flex items-center justify-between border-b border-[#deded8] pb-2.5">
+          <span className="flex items-center gap-2 font-mono text-[12px] font-medium text-[#1d252d]">
+            <FolderOpen size={16} strokeWidth={1.5} className="text-[#2458a6]" />
+            incident-room
+          </span>
+          <span className="font-mono text-[12px] text-[#217a59]">synced</span>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <p className="m-0 mb-1 flex items-center gap-2 px-2 py-1 font-mono text-[12px] text-[#68737d]">
+              <Folder size={14} strokeWidth={1.5} />
+              diagrams
+            </p>
+            <div className="space-y-0.5 pl-3">
+              {diagramFiles.map((file) => {
+                const isSelected = file.id === activeFile.id;
+                return (
+                  <button
+                    key={file.id}
+                    type="button"
+                    role="treeitem"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedId(file.id)}
+                    className={`flex h-8 w-full items-center justify-between rounded-[6px] px-2.5 text-left text-[13px] transition-colors ${
+                      isSelected
+                        ? 'bg-[#e8eef6] font-medium text-[#1d252d]'
+                        : 'text-[#535e68] hover:bg-[#f0efe9]'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <FileCode
+                        size={16}
+                        strokeWidth={1.5}
+                        className={
+                          isSelected ? 'text-[#2458a6]' : 'text-[#68737d]'
+                        }
+                      />
+                      <span className="truncate font-mono">{file.name}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[12px] text-[#68737d] tabular-nums">
+                      {file.meta}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <p className="m-0 mb-1 flex items-center gap-2 px-2 py-1 font-mono text-[12px] text-[#68737d]">
+              <Folder size={14} strokeWidth={1.5} />
+              exports
+            </p>
+            <div className="space-y-0.5 pl-3">
+              {exportFiles.map((file) => {
+                const isSelected = file.id === activeFile.id;
+                return (
+                  <button
+                    key={file.id}
+                    type="button"
+                    role="treeitem"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedId(file.id)}
+                    className={`flex h-8 w-full items-center justify-between rounded-[6px] px-2.5 text-left text-[13px] transition-colors ${
+                      isSelected
+                        ? 'bg-[#e8eef6] font-medium text-[#1d252d]'
+                        : 'text-[#535e68] hover:bg-[#f0efe9]'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <FileText
+                        size={16}
+                        strokeWidth={1.5}
+                        className={
+                          isSelected ? 'text-[#2458a6]' : 'text-[#68737d]'
+                        }
+                      />
+                      <span className="truncate font-mono">{file.name}</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-[12px] text-[#68737d] tabular-nums">
+                      {file.meta}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Compiler & inspect output */}
+      <div className="flex flex-col overflow-hidden rounded-[12px] border border-[#1d252d] bg-[#1d252d] text-[#f3f1eb] lg:col-span-7">
+        <div className="flex items-center justify-between border-b border-[#343e47] bg-[#17212b] px-4 py-2.5">
+          <span className="flex items-center gap-2 font-mono text-[12px] text-[#c0c7cc]">
+            <Terminal size={14} strokeWidth={1.5} />
+            {activeFile.name}
+          </span>
+          <span className="font-mono text-[12px] text-[#8fa1b2]">
+            D2 compiler
+          </span>
+        </div>
+        <div className="flex-1 space-y-2 p-5 font-mono text-[13px] leading-[1.6]">
+          <p className="m-0 text-[#83a9dc]">{activeFile.command}</p>
+          {activeFile.lines.map((line) => {
+            const colorClass =
+              line.tone === 'ok'
+                ? 'text-[#78ad99]'
+                : line.tone === 'accent'
+                  ? 'text-[#83a9dc]'
+                  : line.tone === 'muted'
+                    ? 'text-[#9aa4ae]'
+                    : 'text-[#f3f1eb]';
+            return (
+              <p key={line.text} className={`m-0 ${colorClass}`}>
+                {line.tone === 'ok' ? '✓ ' : '  '}
+                {line.text}
+              </p>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ArchitectureStack() {
+  return (
+    <div className="rounded-[12px] border border-[#deded8] bg-[#fffefa] p-6 sm:p-8">
+      {/* Top hub */}
+      <div className="flex flex-col items-start justify-between gap-4 border-b border-[#deded8] pb-6 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-3">
+          <EunoiaMark size={36} />
+          <div>
+            <p className="m-0 text-[15px] font-medium text-[#1d252d]">
+              Eunoia workspace
+            </p>
+            <p className="m-0 font-mono text-[12px] text-[#535e68]">
+              Infinite canvas · D2 AST reconciler · Yjs document
+            </p>
+          </div>
+        </div>
+        <Link
+          href="/docs"
+          className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#2458a6] no-underline hover:underline"
+        >
+          Read architecture docs
+          <ArrowRight size={16} strokeWidth={1.5} />
+        </Link>
+      </div>
+
+      {/* Authoring & Sync tier */}
+      <div className="mt-6">
+        <p className="m-0 mb-3 font-mono text-[12px] text-[#68737d]">
+          Authoring and sync
+        </p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {STACK_LAYERS.authoring.map((item) => (
+            <div
+              key={item.name}
+              className="rounded-[8px] border border-[#b9c9df] bg-[#e8eef6]/40 px-4 py-3"
+            >
+              <p className="m-0 font-mono text-[14px] font-medium text-[#1d252d]">
+                {item.name}
+              </p>
+              <p className="m-0 mt-1 text-[13px] text-[#535e68]">
+                {item.role}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Construction line connector */}
+      <div className="my-4 flex items-center gap-3" aria-hidden="true">
+        <div className="h-px flex-1 bg-[#b9c9df]" />
+        <span className="font-mono text-[11px] text-[#68737d]">
+          WebSocket + snapshot storage
+        </span>
+        <div className="h-px flex-1 bg-[#b9c9df]" />
+      </div>
+
+      {/* Platform tier */}
+      <div>
+        <p className="m-0 mb-3 font-mono text-[12px] text-[#68737d]">
+          Platform and persistence
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {STACK_LAYERS.platform.map((item) => (
+            <div
+              key={item.name}
+              className="rounded-[8px] border border-[#deded8] bg-[#f7f6f2] px-4 py-3"
+            >
+              <p className="m-0 font-mono text-[14px] font-medium text-[#1d252d]">
+                {item.name}
+              </p>
+              <p className="m-0 mt-1 text-[13px] text-[#535e68]">
+                {item.role}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
 export function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const dismissOutside = (event: PointerEvent | FocusEvent) => {
+      if (
+        event.target instanceof Node &&
+        !headerRef.current?.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        toggleRef.current?.focus();
+      }
+    };
+    const desktop = window.matchMedia('(min-width: 801px)');
+    const dismiss = () => setMenuOpen(false);
+    desktop.addEventListener('change', dismiss);
+    document.addEventListener('pointerdown', dismissOutside);
+    document.addEventListener('focusin', dismissOutside);
+    document.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      desktop.removeEventListener('change', dismiss);
+      document.removeEventListener('pointerdown', dismissOutside);
+      document.removeEventListener('focusin', dismissOutside);
+      document.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [menuOpen]);
 
   return (
     <div className="eunoia-landing">
-      <ScrollProgress className="h-[3px] bg-linear-to-r from-[#2458a6] via-[#9E7AFF] to-[#ffb005]" />
-      {/* Header Navigation */}
-      <header className="eunoia-header">
-        <a className="eunoia-logo" href="#top">
-          <svg
-            width="32"
-            height="32"
-            viewBox="0 0 32 32"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <rect width="32" height="32" rx="8" fill="#2458a6" />
-            <path
-              d="M9 16H23M16 9V23M11 11L21 21M21 11L11 21"
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </svg>
-          <DiaTextReveal text="Eunoia" />
-        </a>
-
-        <nav
-          className={`eunoia-nav ${menuOpen ? 'eunoia-nav--open' : ''}`}
-          aria-label="Main navigation"
-        >
-          <a href="/pricing">Plans</a>
-          <a href="#teams">Workspaces</a>
-          <a href="/status">Status</a>
-          <a href="/docs">
-            Docs <ChevronDown size={16} />
-          </a>
-        </nav>
-
-        <div className="eunoia-actions">
-          <a
-            className="eunoia-nav-icon"
-            href="/docs#community"
-            aria-label="Eunoia community"
-          >
-            <MessageCircle size={17} />
-          </a>
-          <a
-            className="eunoia-nav-github"
-            href="https://github.com/lavya30/Eunoia"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Github size={16} /> Open core
-          </a>
-          <a className="eunoia-sign-in" href="/login">
-            Sign in
-          </a>
-          <Link className="eunoia-button" href="/dashboard">
-            Open workspace
+      {/* Header */}
+      <header ref={headerRef} className="eunoia-header">
+        <div className="eunoia-header__inner">
+          <Link className="eunoia-logo" href="#top">
+            <EunoiaMark size={28} />
+            <span>Eunoia</span>
           </Link>
-          <button className="eunoia-language" type="button">
-            <Globe2 size={16} /> EN <ChevronDown size={15} />
-          </button>
-          <button
-            className="eunoia-mobile-menu"
-            onClick={() => setMenuOpen(!menuOpen)}
-            aria-label="Toggle navigation"
-            aria-expanded={menuOpen}
+
+          <nav
+            id="landing-navigation"
+            className={`eunoia-nav ${menuOpen ? 'eunoia-nav--open' : ''}`}
+            aria-label="Main navigation"
           >
-            {menuOpen ? <X size={24} /> : <Menu size={24} />}
-          </button>
+            <Link href="/workspaces">Workspaces</Link>
+            <Link href="/status">Status</Link>
+            <Link href="/docs">Docs</Link>
+            <a
+              className="mobile-only-link"
+              href="https://github.com/lavya30/Eunoia"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              GitHub
+            </a>
+            <Link className="mobile-only-link" href="/login">
+              Sign in
+            </Link>
+            <Link className="mobile-only-link" href="/dashboard">
+              My boards
+            </Link>
+          </nav>
+
+          <div className="eunoia-actions">
+            <a
+              className="eunoia-nav-link"
+              href="https://github.com/lavya30/Eunoia"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Github size={16} strokeWidth={1.5} />
+              Open source
+            </a>
+            <Link className="eunoia-nav-link" href="/login">
+              Sign in
+            </Link>
+            <Link
+              className="eunoia-btn eunoia-btn--compact eunoia-btn--primary"
+              href="/dashboard"
+            >
+              My boards
+            </Link>
+            <button
+              ref={toggleRef}
+              type="button"
+              aria-controls="landing-navigation"
+              className="eunoia-mobile-menu"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-label="Toggle navigation"
+              aria-expanded={menuOpen}
+            >
+              {menuOpen ? (
+                <X size={18} strokeWidth={1.5} />
+              ) : (
+                <Menu size={18} strokeWidth={1.5} />
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Content */}
       <main id="top">
-        {/* Hero section */}
-        <DoodleSection className="eunoia-hero !min-h-0 !pb-16">
-          <div className="eunoia-dot-grid" aria-hidden="true" />
-          <div className="eunoia-hero__copy flex flex-col items-center">
-            <BlurFade inView>
-              <a
-                href="/docs"
-                className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#2458a6]/25 bg-white/80 px-4 py-1.5 text-[13px] font-bold text-[#1d252d] shadow-sm backdrop-blur transition hover:border-[#2458a6]/50"
-              >
-                <span className="relative flex size-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-                  <span className="relative inline-flex size-2 rounded-full bg-green-500" />
-                </span>
-                <AnimatedShinyText className="text-[13px] font-bold text-[#1d252d]">
-                  Open core · D2 native · sub-50ms sync
-                </AnimatedShinyText>
-                <ArrowRight size={14} />
-              </a>
-            </BlurFade>
-            <TextAnimate
-              as="h1"
-              by="word"
-              animation="blurInUp"
-              startOnView
-              once
-              className="eunoia-hero-title"
+        {/* Hero */}
+        <section className="mx-auto max-w-[1120px] px-5 pt-12 pb-16 sm:px-8 sm:pt-16 sm:pb-20">
+          <div className="max-w-[760px]">
+            <Link
+              href="/docs"
+              className="inline-flex items-center gap-2 font-mono text-[13px] text-[#535e68] no-underline transition-colors hover:text-[#2458a6]"
             >
-              Map system architecture together, in one shared whiteboard
-            </TextAnimate>
-            <BlurFade delay={0.25} inView>
-              <p className="!mt-6 flex flex-wrap items-baseline justify-center gap-x-2">
-                <WordRotate
-                  words={['Sketch,', 'Diagram,', 'Decide.']}
-                  duration={2200}
-                  className="font-hand text-[24px] text-[#2458a6]"
-                />
-                <span>Sketch, diagram, and decide with Eunoia.</span>
-              </p>
-            </BlurFade>
-            <BlurFade delay={0.35} inView>
-              <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-                <Link className="eunoia-button" href="/board">
-                  Open a room <ArrowRight size={16} />
-                </Link>
-                <a
-                  href="https://github.com/lavya30/Eunoia"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="eunoia-button eunoia-button--secondary"
-                >
-                  <Github size={16} /> Star on GitHub
-                </a>
-              </div>
-            </BlurFade>
-          </div>
-        </DoodleSection>
+              <span
+                className="size-1.5 bg-[#2458a6]"
+                aria-hidden="true"
+              />
+              Open source · D2 native · Sub-50 ms Yjs sync
+              <ArrowRight size={14} strokeWidth={1.5} />
+            </Link>
 
-        {/* Hero product shot + live stats */}
-        <section className="relative bg-white px-6 pb-4">
-          <BlurFade delay={0.1} inView className="relative mx-auto max-w-5xl">
-            <div className="relative rounded-xl">
-              <Safari
-                url="app.eunoia.dev/workspace"
-                imageSrc={assets.playground}
-                className="rounded-xl shadow-[0_32px_64px_-16px_rgba(74,71,106,0.3)]"
-              />
-              <BorderBeam
-                size={120}
-                duration={7}
-                colorFrom="#2458a6"
-                colorTo="#ffb005"
-                borderWidth={2}
-              />
-            </div>
-            <div
-              aria-hidden="true"
-              className="absolute -top-10 -right-4 hidden size-28 rotate-[-8deg] place-items-center rounded-full border-2 border-dashed border-[#2458a6]/40 bg-[#fff4c9] shadow-md md:grid"
-            >
-              <SpinningText
-                duration={14}
-                radius={4.2}
-                className="font-hand text-[13px] font-bold text-[#1d252d]"
+            <h1 className="mt-4 text-[36px] font-medium leading-[1.06] tracking-[-0.03em] text-[#1d252d] sm:text-[56px]">
+              Map system architecture together, in one shared whiteboard
+            </h1>
+
+            <p className="mt-5 max-w-[580px] text-[18px] leading-[1.55] text-[#535e68]">
+              Sketch freehand on an infinite canvas, compile D2 source into
+              editable vector shapes, and sync rooms in real time.
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link className="eunoia-btn eunoia-btn--primary" href="/board">
+                Open a room
+                <ArrowRight size={16} strokeWidth={1.5} />
+              </Link>
+              <a
+                href="https://github.com/lavya30/Eunoia"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="eunoia-btn eunoia-btn--secondary"
               >
-                open core · d2 native ·
-              </SpinningText>
-              <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-lg">
-                ✏️
+                <Github size={16} strokeWidth={1.5} />
+                Star on GitHub
+              </a>
+            </div>
+          </div>
+
+          {/* Main product stage */}
+          <div className="eunoia-stage mt-12 overflow-hidden">
+            <div className="flex h-9 items-center justify-between border-b border-[#deded8] bg-[#f0efe9] px-4">
+              <span className="flex items-center gap-2 font-mono text-[12px] text-[#1d252d]">
+                <span
+                  className="size-2 rounded-[2px] bg-[#2458a6]"
+                  aria-hidden="true"
+                />
+                incident-room.d2
+              </span>
+              <span className="flex items-center gap-4 font-mono text-[12px] text-[#68737d] tabular-nums">
+                <span className="inline-flex items-center gap-1.5 text-[#217a59]">
+                  <Check size={14} strokeWidth={1.5} />
+                  Synced
+                </span>
+                <span>100%</span>
               </span>
             </div>
-          </BlurFade>
-          <BlurFade delay={0.2} inView>
-            <div className="mx-auto mt-10 grid max-w-5xl grid-cols-2 gap-3 pb-10 sm:grid-cols-4">
-              {[
-                {
-                  value: 60,
-                  suffix: ' FPS',
-                  label: 'pan & zoom at 3,000+ shapes',
-                },
-                {
-                  value: 50,
-                  prefix: '<',
-                  suffix: 'ms',
-                  label: 'peer sync via Yjs CRDTs',
-                },
-                { value: 3000, suffix: '+', label: 'native vector objects' },
-                {
-                  value: 500,
-                  prefix: '<',
-                  suffix: 'ms',
-                  label: 'D2 compile + render',
-                },
-              ].map((s) => (
-                <MagicCard
-                  key={s.label}
-                  className="rounded-2xl p-4 text-center"
-                  gradientColor="#2458a6"
-                  gradientOpacity={0.12}
-                >
-                  <p className="text-3xl font-extrabold tracking-tight text-[#1d252d]">
-                    {s.prefix}
-                    <NumberTicker
-                      value={s.value}
-                      className="text-3xl font-extrabold text-[#1d252d]"
-                    />
-                    {s.suffix}
-                  </p>
-                  <p className="mt-1 text-[13px] font-semibold text-[#535e68]">
-                    {s.label}
-                  </p>
-                </MagicCard>
-              ))}
+            <div className="bg-[#fffefa] p-1">
+              <Image
+                src="/images/editor_playground.png"
+                width={1750}
+                height={1034}
+                priority
+                alt="Eunoia architecture whiteboard showing a system diagram alongside the D2 source panel"
+                className="block h-auto w-full rounded-[8px]"
+              />
             </div>
-          </BlurFade>
+          </div>
+
+          {/* Specification strip */}
+          <div className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-[12px] border border-[#deded8] bg-[#deded8] lg:grid-cols-4">
+            {HERO_SPECS.map((spec) => (
+              <div key={spec.label} className="bg-[#fffefa] p-5">
+                <p className="m-0 text-[28px] font-medium leading-none tracking-[-0.02em] text-[#1d252d] tabular-nums">
+                  {spec.value}
+                </p>
+                <p className="m-0 mt-2 text-[13px] leading-5 text-[#535e68]">
+                  {spec.label}
+                </p>
+              </div>
+            ))}
+          </div>
         </section>
 
-        {/* Intro Section */}
-        <DoodleSection className="eunoia-intro">
-          <div className="eunoia-intro__copy">
-            <BlurFade inView>
-              <h2>
-                Say hi to{' '}
-                <em>
-                  <strong>Eunoia</strong>
-                </em>
+        {/* Core thesis */}
+        <section className="border-y border-[#deded8] bg-[#f0efe9]">
+          <div className="mx-auto grid max-w-[1120px] gap-8 px-5 py-16 sm:px-8 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-7">
+              <p className="m-0 font-mono text-[12px] text-[#2458a6]">
+                00 · Canvas and D2
+              </p>
+              <h2 className="mt-2 text-[28px] font-medium leading-[1.15] tracking-[-0.025em] text-[#1d252d] sm:text-[36px]">
+                Start with a room. Keep the system in view.
               </h2>
-            </BlurFade>
-            <BlurFade delay={0.1} inView>
-              <h4>
-                <em>
-                  <strong>
-                    Open core +{' '}
-                    <Highlighter
-                      action="highlight"
-                      color="#FFE58A"
-                      isView
-                      animationDuration={700}
-                    >
-                      D2 native
-                    </Highlighter>
-                  </strong>
-                </em>
-              </h4>
-            </BlurFade>
-            <TextAnimate
-              as="h6"
-              by="word"
-              animation="fadeIn"
-              startOnView
-              once
-              className="eunoia-intro-sub"
-            >
-              Start with a room. Keep the system in view.
-            </TextAnimate>
-            <BlurFade delay={0.15} inView>
-              <div className="eunoia-intro-buttons">
-                <Button href="/board">Open a room</Button>
-                <Button kind="secondary" href="/board">
-                  Try D2 workspace
-                </Button>
-              </div>
-            </BlurFade>
-            <span className="eunoia-trial-note">
-              ↙ <i>native objects, not images</i> ♥
-            </span>
+              <p className="mt-3 max-w-[540px] text-[16px] leading-[1.6] text-[#535e68]">
+                D2 source compiles directly into native vector objects you can
+                select, move, and annotate—not static images.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3 lg:col-span-5 lg:justify-end">
+              <Link className="eunoia-btn eunoia-btn--primary" href="/board">
+                Open a room
+              </Link>
+              <Link
+                className="eunoia-btn eunoia-btn--secondary"
+                href="/docs#d2-syntax"
+              >
+                D2 syntax guide
+              </Link>
+            </div>
           </div>
-        </DoodleSection>
+        </section>
 
-        {/* Feature List */}
-        <section className="eunoia-feature-list" id="resources">
-          <FeatureStep
-            icon={assets.bulb}
-            tag="open core"
+        {/* Feature steps */}
+        <section
+          id="resources"
+          className="mx-auto max-w-[1120px] px-5 py-20 sm:px-8"
+        >
+          <FeatureSheet
+            sheet="01"
+            tag="Open source"
             title="Sketch the system"
             intro="Start loose, then give each idea a place. The infinite canvas keeps architecture decisions visible as the system grows."
+            icon={<PenTool size={18} strokeWidth={1.5} />}
           >
-            <BlurFade delay={0.1} inView>
-              <div className="eunoia-browser-stage">
-                <Safari
-                  url="app.eunoia.dev/workspace"
-                  imageSrc={assets.playground}
-                />
-              </div>
-            </BlurFade>
-            <div className="eunoia-feature-cards eunoia-feature-cards--3">
+            <div className="grid gap-4 sm:grid-cols-3">
               {[
                 {
-                  title: '✏️ Draw freely',
+                  icon: <PenTool size={18} strokeWidth={1.5} />,
+                  title: 'Draw freely',
                   text: 'Get the first thought down quickly.',
                 },
                 {
-                  title: '📖 Reusable patterns',
+                  icon: <Layers size={18} strokeWidth={1.5} />,
+                  title: 'Reusable patterns',
                   text: 'Keep trusted system shapes close.',
                 },
                 {
-                  title: '✨ Native objects',
+                  icon: <Shapes size={18} strokeWidth={1.5} />,
+                  title: 'Native objects',
                   text: 'Select, move, and refine every part.',
                 },
-              ].map((card, i) => (
-                <BlurFade key={card.title} delay={0.08 * i} inView>
-                  <MagicCard
-                    className="h-full rounded-[7px] p-[25px_23px]"
-                    gradientOpacity={0.1}
-                  >
-                    <h5 className="m-0 text-[16px] font-bold text-[#1d252d]">
-                      {card.title}
-                    </h5>
-                    <p className="mt-2 text-[15px] leading-[1.4] text-[#535e68]">
-                      {card.text}
-                    </p>
-                  </MagicCard>
-                </BlurFade>
+              ].map((card) => (
+                <div
+                  key={card.title}
+                  className="rounded-[12px] border border-[#deded8] bg-[#fffefa] p-6"
+                >
+                  <div className="mb-3 text-[#535e68]" aria-hidden="true">
+                    {card.icon}
+                  </div>
+                  <h3 className="m-0 text-[16px] font-medium leading-6 text-[#1d252d]">
+                    {card.title}
+                  </h3>
+                  <p className="m-0 mt-1.5 text-[14px] leading-[1.5] text-[#535e68]">
+                    {card.text}
+                  </p>
+                </div>
               ))}
             </div>
-          </FeatureStep>
+          </FeatureSheet>
 
-          <FeatureStep
-            icon={assets.collab}
-            tag="shared rooms"
+          <FeatureSheet
+            sheet="02"
+            tag="Shared rooms"
             title="Think together"
             intro="Bring the team into one room, follow the same system map, and continue the conversation from the work itself."
+            icon={<Users size={18} strokeWidth={1.5} />}
           >
-            <BlurFade delay={0.1} inView>
-              <div className="my-10">
-                <CollabBeamDemo />
-              </div>
-            </BlurFade>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <BlurFade delay={0.05} inView>
-                <MagicCard
-                  className="h-full rounded-xl p-6"
-                  gradientOpacity={0.1}
-                >
-                  <h5 className="m-0 text-[16px] font-bold text-[#1d252d]">
-                    🔗 Room links
-                  </h5>
-                  <p className="mt-2 text-[15px] text-[#535e68]">
-                    Invite collaborators to the live canvas. Presence, cursors,
-                    and undo stay per-user.
+            <div className="space-y-4">
+              <SyncSchematic />
+              <div className="grid gap-4 md:grid-cols-12">
+                <div className="flex flex-col justify-between rounded-[12px] border border-[#deded8] bg-[#fffefa] p-6 md:col-span-5">
+                  <div>
+                    <div className="mb-3 text-[#535e68]" aria-hidden="true">
+                      <Link2 size={18} strokeWidth={1.5} />
+                    </div>
+                    <h3 className="m-0 text-[16px] font-medium leading-6 text-[#1d252d]">
+                      Room links
+                    </h3>
+                    <p className="m-0 mt-1.5 text-[14px] leading-[1.6] text-[#535e68]">
+                      Invite collaborators to the live canvas. Presence,
+                      cursors, and undo stay per-user.
+                    </p>
+                  </div>
+                  <p className="m-0 mt-6 font-mono text-[12px] text-[#68737d]">
+                    Per-client undo stack · WebSocket CRDT
                   </p>
-                </MagicCard>
-              </BlurFade>
-              <BlurFade delay={0.12} inView className="flex justify-center">
-                <ActivityFeed />
-              </BlurFade>
+                </div>
+                <div className="md:col-span-7">
+                  <ActivityLog />
+                </div>
+              </div>
             </div>
-          </FeatureStep>
+          </FeatureSheet>
 
-          <FeatureStep
-            icon={assets.target}
-            tag="engineering canvases"
+          <FeatureSheet
+            sheet="03"
+            tag="Engineering canvases"
             title="Map the moving parts"
             intro="Architecture sessions, service maps, incident response, technical planning, and the systems behind them."
+            icon={<Compass size={18} strokeWidth={1.5} />}
           >
-            <div className="eunoia-feature-cards eunoia-feature-cards--3">
+            <div className="grid gap-4 sm:grid-cols-3">
               {[
                 {
                   title: 'Service map',
@@ -875,315 +868,317 @@ export function LandingPage() {
                   text: 'Keep the live problem, owners, and next actions in one place.',
                   href: '/docs#shortcuts-table',
                 },
-              ].map((card, i) => (
-                <BlurFade key={card.title} delay={0.08 * i} inView>
-                  <MagicCard
-                    className="h-full rounded-[7px]"
-                    gradientOpacity={0.12}
-                  >
-                    <a
-                      href={card.href}
-                      className="eunoia-feature-card eunoia-feature-card--link !border-0"
-                    >
-                      <h5>{card.title}</h5>
-                      <p>{card.text}</p>
-                      <span>
-                        Read it <ArrowRight size={16} />
-                      </span>
-                    </a>
-                  </MagicCard>
-                </BlurFade>
+              ].map((card) => (
+                <Link
+                  key={card.title}
+                  href={card.href}
+                  className="group flex flex-col rounded-[12px] border border-[#deded8] bg-[#fffefa] p-6 no-underline transition-colors hover:border-[#b9c9df] hover:bg-[#f0efe9]/50"
+                >
+                  <h3 className="m-0 text-[16px] font-medium leading-6 text-[#1d252d]">
+                    {card.title}
+                  </h3>
+                  <p className="m-0 mt-1.5 text-[14px] leading-[1.5] text-[#535e68]">
+                    {card.text}
+                  </p>
+                  <span className="mt-6 inline-flex items-center gap-1.5 text-[14px] font-medium text-[#2458a6]">
+                    Read guide
+                    <ArrowRight size={16} strokeWidth={1.5} />
+                  </span>
+                </Link>
               ))}
             </div>
-          </FeatureStep>
+          </FeatureSheet>
 
-          <FeatureStep
-            icon={assets.stars}
-            tag="inside the canvas"
+          <FeatureSheet
+            sheet="04"
+            tag="Inside the canvas"
             title="D2, in the room"
             intro="Write diagram source beside the canvas and compile a clear structural view without breaking the thinking flow."
+            icon={<Code2 size={18} strokeWidth={1.5} />}
           >
-            <BlurFade delay={0.1} inView>
-              <div className="my-10 flex flex-col items-center justify-center gap-4 lg:flex-row lg:items-start">
-                <RoomFileTree />
-                <D2TerminalDemo />
-              </div>
-            </BlurFade>
-            <div className="eunoia-feature-cards eunoia-feature-cards--2">
-              {[
-                {
-                  title: '✏️ Code to canvas',
-                  text: 'Build diagrams from D2 source, then edit the pieces.',
-                },
-                {
-                  title: '▶️ Safe compile feedback',
-                  text: 'Keep the last valid system view while you work.',
-                },
-              ].map((card, i) => (
-                <BlurFade key={card.title} delay={0.08 * i} inView>
-                  <MagicCard
-                    className="h-full rounded-[7px] p-[25px_23px]"
-                    gradientOpacity={0.1}
+            <div className="space-y-4">
+              <D2WorkspaceSpecimen />
+              <div className="grid gap-4 sm:grid-cols-2">
+                {[
+                  {
+                    icon: <Code2 size={18} strokeWidth={1.5} />,
+                    title: 'Code to canvas',
+                    text: 'Build diagrams from D2 source, then edit the pieces.',
+                  },
+                  {
+                    icon: <ShieldCheck size={18} strokeWidth={1.5} />,
+                    title: 'Safe compile feedback',
+                    text: 'Keep the last valid system view while you work.',
+                  },
+                ].map((card) => (
+                  <div
+                    key={card.title}
+                    className="rounded-[12px] border border-[#deded8] bg-[#fffefa] p-6"
                   >
-                    <h5 className="m-0 text-[16px] font-bold text-[#1d252d]">
+                    <div className="mb-3 text-[#535e68]" aria-hidden="true">
+                      {card.icon}
+                    </div>
+                    <h3 className="m-0 text-[16px] font-medium leading-6 text-[#1d252d]">
                       {card.title}
-                    </h5>
-                    <p className="mt-2 text-[15px] text-[#535e68]">
+                    </h3>
+                    <p className="m-0 mt-1.5 text-[14px] leading-[1.5] text-[#535e68]">
                       {card.text}
                     </p>
-                  </MagicCard>
-                </BlurFade>
-              ))}
+                  </div>
+                ))}
+              </div>
             </div>
-          </FeatureStep>
+          </FeatureSheet>
 
-          <FeatureStep
-            icon={assets.hand}
-            tag="no busywork"
+          <FeatureSheet
+            sheet="05"
+            tag="No busywork"
             title="A clearer way to explain a system"
             intro="Use visual thinking for the parts that need a room: questions, relationships, trade-offs, and what comes next."
+            icon={<Layout size={18} strokeWidth={1.5} />}
             last
           >
-            <div className="eunoia-feature-cards eunoia-feature-cards--2">
+            <div className="grid gap-4 sm:grid-cols-2">
               {[
                 {
+                  icon: <Layout size={18} strokeWidth={1.5} />,
                   title: 'Canvas-first',
                   text: 'Keep tools available without covering the work.',
                 },
                 {
+                  icon: <Download size={18} strokeWidth={1.5} />,
                   title: 'Export-ready',
                   text: 'Carry the shared understanding into the next conversation.',
                 },
-              ].map((card, i) => (
-                <BlurFade key={card.title} delay={0.08 * i} inView>
-                  <MagicCard
-                    className="h-full rounded-[7px] p-[25px_23px]"
-                    gradientOpacity={0.1}
-                  >
-                    <h5 className="m-0 text-[16px] font-bold text-[#1d252d]">
-                      {card.title}
-                    </h5>
-                    <p className="mt-2 text-[15px] text-[#535e68]">
-                      {card.text}
-                    </p>
-                  </MagicCard>
-                </BlurFade>
+              ].map((card) => (
+                <div
+                  key={card.title}
+                  className="rounded-[12px] border border-[#deded8] bg-[#fffefa] p-6"
+                >
+                  <div className="mb-3 text-[#535e68]" aria-hidden="true">
+                    {card.icon}
+                  </div>
+                  <h3 className="m-0 text-[16px] font-medium leading-6 text-[#1d252d]">
+                    {card.title}
+                  </h3>
+                  <p className="m-0 mt-1.5 text-[14px] leading-[1.5] text-[#535e68]">
+                    {card.text}
+                  </p>
+                </div>
               ))}
             </div>
-          </FeatureStep>
+          </FeatureSheet>
         </section>
 
-        {/* Under the hood — open plumbing, orbiting the product */}
-        <section className="mx-auto max-w-5xl px-6 pb-24 text-center">
-          <BlurFade inView>
-            <span className="eunoia-drawn-label">open plumbing</span>
-            <TextAnimate
-              as="h2"
-              by="word"
-              animation="blurInUp"
-              startOnView
-              once
-              className="eunoia-section-title"
-            >
-              Boring tech, kept in orbit
-            </TextAnimate>
-            <p className="mx-auto mt-4 max-w-xl text-[17px] font-medium text-[#535e68]">
-              No black boxes.{' '}
-              <Highlighter
-                action="underline"
-                color="#2458a6"
-                strokeWidth={2.5}
-                isView
-              >
-                Declarative diagrams, CRDT sync, real persistence
-              </Highlighter>{' '}
-              — every layer inspectable.
-            </p>
-          </BlurFade>
-          <BlurFade delay={0.15} inView>
-            <TechOrbit />
-          </BlurFade>
-        </section>
-
-        {/* Whiteboard Callout — CSS dot grid + Shimmer */}
-        <section className="eunoia-whiteboard-callout">
-          <div className="eunoia-dot-grid" aria-hidden="true" />
-          <Image
-            className="callout-bg"
-            src={assets.doodles}
-            width={1294}
-            height={398}
-            alt=""
-          />
-          <BlurFade inView>
-            <div className="eunoia-whiteboard-callout__content">
-              <Image
-                className="callout-icon"
-                src={assets.logoIcon}
-                width={50}
-                height={49}
-                alt=""
-              />
-              <h2>
-                Architecture{' '}
-                <em>
-                  <strong>whiteboard</strong>
-                </em>
+        {/* Architecture stack */}
+        <section className="border-t border-[#deded8] bg-[#f0efe9]/60 py-20">
+          <div className="mx-auto max-w-[1120px] px-5 sm:px-8">
+            <div className="max-w-[640px]">
+              <p className="m-0 font-mono text-[12px] text-[#2458a6]">
+                Open plumbing
+              </p>
+              <h2 className="mt-2 text-[28px] font-medium leading-[1.15] tracking-[-0.025em] text-[#1d252d] sm:text-[36px]">
+                Every layer inspectable
               </h2>
-              <p>Something complex on your mind? Start mapping it.</p>
-              <div className="eunoia-whiteboard-callout__buttons">
-                <Link className="eunoia-button" href="/board">
-                  Open a room <ArrowRight size={16} />
-                </Link>
-                <Button kind="secondary" href="/board">
-                  Try the D2 workspace
-                </Button>
-              </div>
-              <span className="eunoia-whiteboard-callout__subtext">
-                Keep the context, not just the screenshot
-              </span>
-            </div>
-          </BlurFade>
-        </section>
-
-        {/* Testimonials */}
-        <section className="eunoia-testimonials" id="teams">
-          <BlurFade inView>
-            <div className="eunoia-testimonials__heading">
-              <TextAnimate
-                as="h2"
-                by="word"
-                animation="blurInUp"
-                startOnView
-                once
-              >
-                Designed for shared clarity
-              </TextAnimate>
-              <p>
-                Make the working state of a technical conversation easier to
-                understand.
+              <p className="mt-3 text-[16px] leading-[1.6] text-[#535e68]">
+                Declarative diagrams, CRDT sync, and real persistence—built on
+                open components you can read and self-host.
               </p>
             </div>
-          </BlurFade>
-          <div className="eunoia-testimonials__grid">
+
+            <div className="mt-10">
+              <ArchitectureStack />
+            </div>
+          </div>
+        </section>
+
+        {/* Callout */}
+        <section className="border-y border-[#deded8] bg-[#fffefa] py-16">
+          <div className="mx-auto flex max-w-[1120px] flex-col gap-6 px-5 sm:px-8 md:flex-row md:items-center md:justify-between">
+            <div>
+              <h2 className="m-0 text-[28px] font-medium leading-[1.15] tracking-[-0.025em] text-[#1d252d] sm:text-[36px]">
+                Architecture whiteboard
+              </h2>
+              <p className="m-0 mt-2 text-[16px] leading-[1.6] text-[#535e68]">
+                Open a blank room or start from D2 source. Keep the context, not
+                just the screenshot.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Link className="eunoia-btn eunoia-btn--primary" href="/board">
+                Open a room
+                <ArrowRight size={16} strokeWidth={1.5} />
+              </Link>
+              <Link
+                className="eunoia-btn eunoia-btn--secondary"
+                href="/docs#d2-syntax"
+              >
+                D2 syntax guide
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Principles / Shared clarity */}
+        <section
+          id="teams"
+          className="mx-auto max-w-[1120px] px-5 py-20 sm:px-8"
+        >
+          <div className="max-w-[620px]">
+            <h2 className="m-0 text-[28px] font-medium leading-[1.15] tracking-[-0.025em] text-[#1d252d] sm:text-[36px]">
+              Designed for shared clarity
+            </h2>
+            <p className="m-0 mt-3 text-[16px] leading-[1.6] text-[#535e68]">
+              Make the working state of a technical conversation easier to
+              follow.
+            </p>
+          </div>
+
+          <div className="mt-10 grid gap-4 sm:grid-cols-3">
             {[
               {
                 title: 'Keep the room human',
-                small: 'Canvas before ceremony',
-                text: 'Sketch first, then add structure exactly where the discussion needs it.',
+                meta: 'Canvas before ceremony',
+                text: 'Sketch first, then add structure where the discussion needs it.',
               },
               {
                 title: 'Keep state visible',
-                small: 'Connected, compiling, saved',
+                meta: 'Connected, compiling, saved',
                 text: 'Clear feedback helps the team understand what changed and what remains safe.',
               },
               {
                 title: 'Keep outputs useful',
-                small: 'PNG, SVG, JSON',
+                meta: 'PNG, SVG, JSON',
                 text: 'Take the board into documentation, planning, and the next decision.',
               },
-            ].map((t, i) => (
-              <BlurFade key={t.title} delay={0.1 * i} inView>
-                <MagicCard
-                  className="h-full rounded-[8px] p-[25px]"
-                  gradientOpacity={0.12}
-                >
-                  <h3 className="m-0 text-[16px] text-[#1d252d]">
-                    {t.title}{' '}
-                    <small className="mt-1 block text-[12px] font-medium text-[#68737d]">
-                      {t.small}
-                    </small>
-                  </h3>
-                  <p className="mt-[21px] text-[15px] leading-[1.5] text-[#535e68]">
-                    {t.text}
-                  </p>
-                </MagicCard>
-              </BlurFade>
+            ].map((item) => (
+              <article
+                key={item.title}
+                className="rounded-[12px] border border-[#deded8] bg-[#fffefa] p-6"
+              >
+                <p className="m-0 font-mono text-[12px] text-[#68737d]">
+                  {item.meta}
+                </p>
+                <h3 className="m-0 mt-2 text-[16px] font-medium leading-6 text-[#1d252d]">
+                  {item.title}
+                </h3>
+                <p className="m-0 mt-2 text-[14px] leading-[1.6] text-[#535e68]">
+                  {item.text}
+                </p>
+              </article>
             ))}
           </div>
         </section>
 
-        {/* More Reference / Pricing Plans */}
-        <section className="eunoia-more-plans" id="pricing">
-          <BlurFade inView>
-            <TextAnimate
-              as="h2"
-              by="word"
-              animation="blurInUp"
-              startOnView
-              once
-            >
+        {/* Workspace options */}
+        <section
+          id="workflows"
+          className="border-t border-[#deded8] bg-[#f0efe9] py-20"
+        >
+          <div className="mx-auto max-w-[1120px] px-5 sm:px-8">
+            <h2 className="m-0 text-[28px] font-medium leading-[1.15] tracking-[-0.025em] text-[#1d252d] sm:text-[36px]">
               Choose your canvas
-            </TextAnimate>
-          </BlurFade>
-          <div className="eunoia-more-plans__cards">
-            <BlurFade delay={0.05} inView>
-              <MagicCard
-                className="h-full rounded-[13px] p-[39px]"
-                gradientOpacity={0.08}
-              >
-                <span className="font-hand text-[21px] text-[#2458a6]">
-                  Community
-                </span>
-                <h3>Draw and map systems in the open</h3>
-                <p>
-                  Start with a flexible architecture canvas for spatial
-                  thinking, clear diagrams, and local workflows.
-                </p>
-                <Button href="/docs#community">Explore community</Button>
-              </MagicCard>
-            </BlurFade>
-            <BlurFade delay={0.15} inView>
-              <MagicCard
-                className="h-full rounded-[13px] !border-[#b9c9df] p-[39px]"
-                gradientColor="#2458a6"
-                gradientOpacity={0.18}
-              >
-                <span className="font-hand text-[21px] text-[#2458a6]">
-                  Workspace
-                </span>
-                <h3>Give every team conversation a home</h3>
-                <p>
-                  Bring rooms, team presence, D2 source, managed history, and
-                  dependable exports into the same shared space.
-                </p>
-                <Button href="/board">Open workspace</Button>
-              </MagicCard>
-            </BlurFade>
+            </h2>
+
+            <div className="mt-10 grid gap-6 md:grid-cols-2">
+              <article className="flex flex-col justify-between rounded-[12px] border border-[#deded8] bg-[#fffefa] p-8">
+                <div>
+                  <span className="font-mono text-[12px] text-[#68737d]">
+                    Community
+                  </span>
+                  <h3 className="m-0 mt-2 text-[24px] font-medium leading-[1.2] tracking-[-0.02em] text-[#1d252d]">
+                    Draw and map systems in the open
+                  </h3>
+                  <p className="m-0 mt-3 text-[15px] leading-[1.6] text-[#535e68]">
+                    Start with a flexible architecture canvas for spatial
+                    thinking, clear diagrams, and local workflows.
+                  </p>
+                </div>
+                <div className="mt-8">
+                  <Link
+                    className="eunoia-btn eunoia-btn--secondary"
+                    href="/docs#community"
+                  >
+                    Explore community
+                  </Link>
+                </div>
+              </article>
+
+              <article className="flex flex-col justify-between rounded-[12px] border border-[#b9c9df] border-t-2 border-t-[#2458a6] bg-[#fffefa] p-8">
+                <div>
+                  <span className="font-mono text-[12px] text-[#2458a6]">
+                    Workspace
+                  </span>
+                  <h3 className="m-0 mt-2 text-[24px] font-medium leading-[1.2] tracking-[-0.02em] text-[#1d252d]">
+                    Give every team conversation a home
+                  </h3>
+                  <p className="m-0 mt-3 text-[15px] leading-[1.6] text-[#535e68]">
+                    Bring rooms, team presence, D2 source, managed history, and
+                    dependable exports into the same shared space.
+                  </p>
+                </div>
+                <div className="mt-8">
+                  <Link
+                    className="eunoia-btn eunoia-btn--primary"
+                    href="/workspaces"
+                  >
+                    Open workspace
+                  </Link>
+                </div>
+              </article>
+            </div>
           </div>
         </section>
       </main>
 
       {/* Footer */}
-      <footer className="eunoia-footer">
-        <div className="footer-logo">
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 32 32"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
+      <footer className="border-t border-[#deded8] bg-[#f7f6f2]">
+        <div className="mx-auto flex max-w-[1120px] flex-wrap items-center justify-between gap-6 px-5 py-8 sm:px-8">
+          <div className="flex items-center gap-3">
+            <EunoiaMark size={24} />
+            <span className="text-[14px] font-medium text-[#1d252d]">
+              Eunoia
+            </span>
+            <span className="text-[13px] text-[#68737d]">
+              Architecture whiteboard
+            </span>
+          </div>
+          <nav
+            aria-label="Footer"
+            className="flex flex-wrap items-center gap-6 text-[13px]"
           >
-            <rect width="32" height="32" rx="6" fill="#2458a6" />
-            <path
-              d="M9 16H23M16 9V23M11 11L21 21M21 11L11 21"
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span>Eunoia</span>
+            <Link
+              href="/docs"
+              className="text-[#535e68] no-underline transition-colors hover:text-[#1d252d]"
+            >
+              Docs
+            </Link>
+            <Link
+              href="/board"
+              className="text-[#535e68] no-underline transition-colors hover:text-[#1d252d]"
+            >
+              Board
+            </Link>
+            <Link
+              href="/workspaces"
+              className="text-[#535e68] no-underline transition-colors hover:text-[#1d252d]"
+            >
+              Workspaces
+            </Link>
+            <Link
+              href="/status"
+              className="text-[#535e68] no-underline transition-colors hover:text-[#1d252d]"
+            >
+              Status
+            </Link>
+            <Link
+              href="/settings"
+              className="text-[#535e68] no-underline transition-colors hover:text-[#1d252d]"
+            >
+              Settings
+            </Link>
+          </nav>
         </div>
-        <span>Eunoia Architecture Whiteboard</span>
-        <nav aria-label="Footer" style={{ display: 'flex', gap: 16 }}>
-          <a href="/docs">Docs</a>
-          <a href="/pricing">Pricing</a>
-          <a href="/billing">Billing</a>
-          <a href="/board">Board</a>
-          <a href="/workspaces">Workspaces</a>
-          <a href="/status">Status</a>
-          <a href="/settings">Settings</a>
-        </nav>
       </footer>
     </div>
   );

@@ -3,11 +3,7 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError, loadSession, type AuthSession } from '@/lib/whiteboard/auth';
-import {
-  fetchSubscription,
-  type SubscriptionData,
-} from '@/lib/whiteboard/billing-api';
+import { loadSession, type AuthSession } from '@/lib/whiteboard/auth';
 import {
   createFolder,
   createWorkspace,
@@ -28,12 +24,6 @@ import {
 } from '@/lib/whiteboard/workspaces-api';
 
 type Tab = 'teams' | 'audit' | 'usage';
-
-const AI_QUOTA_BY_TIER: Record<string, number> = {
-  COMMUNITY: 10,
-  PRO: 500,
-  ENTERPRISE: 2000,
-};
 
 import {
   roleBadge,
@@ -111,9 +101,7 @@ export function WorkspacesPage() {
           </Link>
         </div>
         <h1 style={styles.h1}>Workspaces</h1>
-        <p style={styles.muted}>
-          Signed in as {session.user.email} · {session.user.tier ?? 'COMMUNITY'}
-        </p>
+        <p style={styles.muted}>Signed in as {session.user.email}</p>
         <nav style={styles.tabs} aria-label="Workspace sections">
           {(['teams', 'audit', 'usage'] as Tab[]).map((t) => (
             <button
@@ -141,17 +129,11 @@ export function WorkspacesPage() {
         ) : tab === 'audit' ? (
           <AuditTab token={session.token} selectedId={selectedId} />
         ) : (
-          <UsageTab
-            token={session.token}
-            tier={session.user.tier ?? 'COMMUNITY'}
-          />
+          <UsageTab token={session.token} />
         )}
         <div style={{ marginTop: 24, fontSize: 13, display: 'flex', gap: 16 }}>
           <Link href="/board" style={styles.inlineLink}>
             Open a board →
-          </Link>
-          <Link href="/billing" style={styles.inlineLink}>
-            Billing →
           </Link>
           <Link href="/settings" style={styles.inlineLink}>
             Settings →
@@ -334,7 +316,6 @@ function TeamsTab({
                     </Link>
                     <span style={styles.mutedSmall}>
                       {folderName(room.folderId)}
-                      {room.tier !== 'COMMUNITY' ? ` · ${room.tier}` : ''}
                       {room.hasPassword ? ' · locked' : ''}
                     </span>
                   </div>
@@ -675,27 +656,11 @@ function AuditTab({
   );
 }
 
-function UsageTab({ token, tier }: { token: string; tier: string }) {
-  const [subscription, setSubscription] = useState<SubscriptionData | null>(
-    null,
-  );
+function UsageTab({ token }: { token: string }) {
   const [aiActivity, setAiActivity] = useState<AuditRecord[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [billingUnconfigured, setBillingUnconfigured] = useState(false);
 
   /* Initial server-state load on mount. */
   useEffect(() => {
-    fetchSubscription(token)
-      .then((res) => setSubscription(res.subscription))
-      .catch((err) => {
-        // Development without Razorpay keys is not an error state — tiers
-        // stay database-managed until billing is configured.
-        if (err instanceof ApiError && err.code === 'BILLING_NOT_CONFIGURED') {
-          setBillingUnconfigured(true);
-          return;
-        }
-        setError(workspaceErrorMessage(err, 'Could not load subscription.'));
-      });
     listAudit(token, { mine: true, limit: 100 })
       .then((res) =>
         setAiActivity(
@@ -705,57 +670,13 @@ function UsageTab({ token, tier }: { token: string; tier: string }) {
       .catch(() => undefined);
   }, [token]);
 
-  const quotaLimit = AI_QUOTA_BY_TIER[tier] ?? AI_QUOTA_BY_TIER.COMMUNITY;
-
   return (
     <div style={styles.grid}>
-      <section style={styles.card} aria-label="Plan and seats">
-        <h2 style={styles.h2}>Plan & seats</h2>
-        {error ? (
-          <p style={styles.error} role="alert">
-            {error}
-          </p>
-        ) : null}
-        {billingUnconfigured ? (
-          <p style={styles.muted}>
-            No billing provider connected — tiers are database-managed in this
-            environment.
-          </p>
-        ) : null}
-        <dl style={styles.dl}>
-          <div style={styles.dlRow}>
-            <dt style={styles.muted}>Your tier</dt>
-            <dd style={styles.dd}>{tier}</dd>
-          </div>
-          <div style={styles.dlRow}>
-            <dt style={styles.muted}>Seats</dt>
-            <dd style={styles.dd}>{subscription ? subscription.seats : '—'}</dd>
-          </div>
-          <div style={styles.dlRow}>
-            <dt style={styles.muted}>Period ends</dt>
-            <dd style={styles.dd}>
-              {subscription?.periodEnd
-                ? formatTime(subscription.periodEnd)
-                : '—'}
-            </dd>
-          </div>
-          <div style={styles.dlRow}>
-            <dt style={styles.muted}>Subscription status</dt>
-            <dd style={styles.dd}>
-              {subscription ? subscription.status : 'No subscription'}
-            </dd>
-          </div>
-        </dl>
-        <Link href="/billing" style={styles.inlineLink}>
-          Manage billing →
-        </Link>
-      </section>
-
       <section style={styles.card} aria-label="AI usage">
         <h2 style={styles.h2}>AI usage</h2>
         <p style={styles.muted}>
-          {tier} plans include {quotaLimit} AI generations per month. Your
-          remaining quota is reported with every generation in the board editor.
+          Your remaining quota is reported with every generation in the board
+          editor.
         </p>
         <h3 style={styles.h3}>Recent AI activity</h3>
         {aiActivity.length === 0 ? (

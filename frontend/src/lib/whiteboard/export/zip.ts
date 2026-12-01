@@ -49,7 +49,7 @@ export async function buildBoardBundle(input: BoardBundleInput): Promise<Blob> {
         roomId: input.roomId,
         roomTier: input.roomTier,
         exportedAt: new Date().toISOString(),
-        app: 'Eunoia Export Pro',
+        app: 'Eunoia',
         files: ['board.pdf', 'board.png', 'board.svg', 'board.json'],
         counts: {
           nodes: input.nodes.length,

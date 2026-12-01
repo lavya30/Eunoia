@@ -8,18 +8,7 @@ import { WebSocketServer } from 'ws';
 import { MemoryAiUsageStore, PrismaAiUsageStore } from './ai.js';
 import type { ApiDeps } from './api/app.js';
 import { BodyTooLargeError, handleApiRequest } from './api/routes.js';
-import { MemoryAuditStore, PrismaAuditStore, recordAudit } from './audit.js';
-import {
-  type BillingDeps,
-  isBillingConfigured,
-  RazorpayBillingProvider,
-} from './billing.js';
-import {
-  MemoryBillingEventStore,
-  MemoryBillingStore,
-  PrismaBillingEventStore,
-  PrismaBillingStore,
-} from './billing-store.js';
+import { MemoryAuditStore, PrismaAuditStore } from './audit.js';
 import type { Config } from './config.js';
 import { loadConfig } from './config.js';
 import { defaultHealthChecks, type HealthChecks } from './health.js';
@@ -64,7 +53,6 @@ export function createSyncServer(
   imageDeps?: Partial<ImageDeps>,
   userStore?: UserStore,
   healthChecks?: HealthChecks,
-  billingDepsOverride?: Partial<BillingDeps>,
   workspaceStore?: WorkspaceStore | null,
 ): SyncServer {
   if (
@@ -116,41 +104,7 @@ export function createSyncServer(
   );
   const users: UserStore =
     userStore ?? (prisma ? new PrismaUserStore(prisma) : new MemoryUserStore());
-  // Billing is live only with Razorpay credentials (same pattern as R2:
-  // unconfigured in dev means the billing endpoints answer 503, and
-  // self-hosted Community Edition keeps DB-managed tiers).
   const audit = prisma ? new PrismaAuditStore(prisma) : new MemoryAuditStore();
-  const billing: BillingDeps | undefined = billingDepsOverride?.provider
-    ? {
-        provider: billingDepsOverride.provider,
-        recordAudit: (input) => recordAudit(audit, input),
-        subscriptionStore:
-          billingDepsOverride?.subscriptionStore ??
-          (prisma ? new PrismaBillingStore(prisma) : new MemoryBillingStore()),
-        billingEventStore:
-          billingDepsOverride?.billingEventStore ??
-          (prisma
-            ? new PrismaBillingEventStore(prisma)
-            : new MemoryBillingEventStore()),
-        userStore: billingDepsOverride?.userStore ?? users,
-      }
-    : isBillingConfigured(config)
-      ? {
-          provider: new RazorpayBillingProvider(config),
-          recordAudit: (input) => recordAudit(audit, input),
-          subscriptionStore:
-            billingDepsOverride?.subscriptionStore ??
-            (prisma
-              ? new PrismaBillingStore(prisma)
-              : new MemoryBillingStore()),
-          billingEventStore:
-            billingDepsOverride?.billingEventStore ??
-            (prisma
-              ? new PrismaBillingEventStore(prisma)
-              : new MemoryBillingEventStore()),
-          userStore: billingDepsOverride?.userStore ?? users,
-        }
-      : undefined;
   const workspaces: WorkspaceStore | undefined =
     workspaceStore === null
       ? undefined
@@ -201,7 +155,6 @@ export function createSyncServer(
   const server = createServer((req, res) => {
     void handleApiRequest(req, res, manager, apiConfig, images, users, {
       apiDeps,
-      billing,
       log: logger,
     }).catch((error) => {
       // Oversized bodies get their own status: a 400 would look like a

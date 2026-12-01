@@ -579,9 +579,6 @@ export function EngineCompare() {
               <h4 className="text-base font-bold text-gray-900">
                 {engine.name}
               </h4>
-              <span className="text-[11px] font-mono text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
-                {engine.availability}
-              </span>
             </div>
             <p className="text-xs text-gray-600 leading-relaxed mb-4">
               {engine.summary}

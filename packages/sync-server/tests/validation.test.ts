@@ -68,8 +68,6 @@ describe('request schemas', () => {
         {
           compilerUrl: 'http://compiler.test/compile',
           isDevelopment: true,
-          tier: 'COMMUNITY',
-          nodeLimit: 30,
         },
       );
       expect(result.fallback).toBe(true);
@@ -92,8 +90,6 @@ describe('request schemas', () => {
           {
             compilerUrl: 'http://compiler.test/compile',
             isDevelopment: false,
-            tier: 'COMMUNITY',
-            nodeLimit: 30,
           },
         ),
       ).rejects.toMatchObject({ code: 'D2_COMPILER_UNAVAILABLE' });

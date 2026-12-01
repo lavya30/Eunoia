@@ -147,7 +147,7 @@ export function WorkspacePanel({
       >
         <h1>Workspaces</h1>
         <p>
-          Team rooms, folders, and member roles share one billing seat pool.{' '}
+          Manage team rooms, folders, and member roles.{' '}
           <Link
             href="/workspaces"
             style={{ color: '#2458a6', fontWeight: 600 }}

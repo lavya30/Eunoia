@@ -28,20 +28,20 @@ Users work in browser-based whiteboarding sessions accessed via room links. Engi
 
 ## Capabilities and Constraints
 
-- Open-core model: Community Edition (open source, self-hosted) and Pro/Enterprise (managed SaaS)
+- Open source and self-hosted
 - Infinite 2D canvas with multi-layer rendering pipeline (background, main scene, interactive)
 - Vector tool suite: geometric shapes, connectors with magnetic snap, pressure-sensitive freehand ink (perfect-freehand), transform gizmos
 - Real-time multiplayer: Yjs CRDTs for state sync, Redis pub/sub for cursor telemetry, per-user local undo/redo stacks
 - D2 code-to-diagram engine: Monaco editor with split-pane layout, debounced compilation pipeline, AST-to-native vector transformation with differential reconciliation
 - Server-side persistence: in-memory Y.Doc buffering with debounced PostgreSQL flush, fflate compression, crash recovery from latest snapshot
-- Layout engines: Dagre (Community), ELK + TALA (Pro)
+- Layout engines: Dagre, ELK, and TALA
 - NFR-1: 60 FPS continuous pan and zoom with 3,000+ vector shapes
 - NFR-2: sub-50ms end-to-end peer mutation broadcast
 - NFR-3: D2 compile + reconciliation + render under 500ms for 50-node diagrams
 
 ## Brand Commitments
 
-Product name: Eunoia. Open-core business model with Community Edition (open source), Pro at ₹500 per seat per month, and custom Enterprise plans. Landing page uses a sketch-theme aesthetic (hand-drawn typography, paper texture background, warm accent palette with orange, blue ink, and yellow highlighter highlights).
+Product name: Eunoia. Eunoia is open source. Landing page uses a sketch-theme aesthetic (hand-drawn typography, paper texture background, warm accent palette with orange, blue ink, and yellow highlighter highlights).
 
 ## Evidence on Hand
 
@@ -57,7 +57,7 @@ Product name: Eunoia. Open-core business model with Community Edition (open sour
 2. Code-first diagramming — D2 text-to-diagram is the primary interface, not a novelty
 3. Zero work loss — server-side persistence eliminates local storage risks
 4. Engineering-native — built for engineers, by engineers, with engineering workflows first
-5. Open core — community adoption through open source, revenue through managed convenience
+5. Make the full whiteboard available to self-host.
 
 ## Accessibility & Inclusion
 

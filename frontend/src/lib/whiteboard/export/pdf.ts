@@ -95,7 +95,7 @@ export async function buildVectorPdf(
 
   const doc = await PDFDocument.create();
   doc.setTitle(title);
-  doc.setProducer('Eunoia Export Pro');
+  doc.setProducer('Eunoia');
   const page = doc.addPage([pageW, pageH]);
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);

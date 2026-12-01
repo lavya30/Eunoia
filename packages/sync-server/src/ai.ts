@@ -1,13 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import type { Config } from './config.js';
-import type { Tier } from './d2-compiler.js';
 
-/** Monthly generation budgets by tier. Community gets a trial taste. */
-export const AI_QUOTA: Record<Tier, number> = {
-  COMMUNITY: 10,
-  PRO: 500,
-  ENTERPRISE: 2000,
-};
+export const AI_QUOTA = 10;
 
 /** Curated model suggestions for the frontend picker. The provider is any
  * OpenAI-compatible endpoint, so callers may still request other model ids

@@ -115,11 +115,7 @@ export function RoomSettingsDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <h1>Board settings</h1>
-        <p>
-          Tier: <strong>{room.tier}</strong> ·{' '}
-          {room.hasPassword ? 'Locked with a password' : 'Open room'} · Tier
-          upgrades are managed server-side.
-        </p>
+        <p>{room.hasPassword ? 'Locked with a password' : 'Open room'}</p>
         <form
           className="room-gate-form"
           onSubmit={(event) => {

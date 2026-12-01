@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { loadSession, getSessionToken } from '@/lib/whiteboard/auth';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getSessionToken } from '@/lib/whiteboard/auth';
 import { parseBoardExport, parseD2Import } from '@/lib/whiteboard/board-import';
 import {
   loadDashboard,
@@ -11,12 +11,13 @@ import {
 } from '@/lib/whiteboard/dashboard-api';
 import {
   getFavoriteRoomIds,
+  getRoomTags,
   isRoomArchived,
   toggleRoomArchived,
   toggleRoomFavorite,
 } from '@/lib/whiteboard/favorites';
 import { getRecentRooms } from '@/lib/whiteboard/recent-rooms';
-import { createRoom, deleteRoom, updateRoom } from '@/lib/whiteboard/rooms-api';
+import { createRoom, updateRoom } from '@/lib/whiteboard/rooms-api';
 import { BOARD_TEMPLATES } from '@/lib/whiteboard/templates';
 
 type Tab = 'boards' | 'starred' | 'recent' | 'trash';
@@ -25,6 +26,7 @@ type LocalTrashEntry = {
   id: string;
   name: string;
   deletedAt: number;
+  hidden?: true;
 };
 
 const TRASH_KEY = 'eunoia:trash:v1';
@@ -40,6 +42,7 @@ function readTrash(): LocalTrashEntry[] {
         !!entry &&
         typeof entry === 'object' &&
         typeof (entry as LocalTrashEntry).id === 'string' &&
+        typeof (entry as LocalTrashEntry).name === 'string' &&
         typeof (entry as LocalTrashEntry).deletedAt === 'number',
     );
   } catch {
@@ -57,8 +60,10 @@ export function DashboardPage() {
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [trash, setTrash] = useState<LocalTrashEntry[]>([]);
-  const [, setFavoritesTick] = useState(0);
+  const [, refreshLocalPreferences] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const openingRef = useRef(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   // One-shot hydration: dashboard aggregation touches localStorage.
@@ -88,18 +93,6 @@ export function DashboardPage() {
   }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  const refresh = useCallback(() => {
-    setFavoritesTick((tick) => tick + 1);
-    void loadDashboard()
-      .then((data) => {
-        setRooms(data.personal);
-        setTeamRooms(data.workspaceRooms);
-      })
-      .catch(() => {
-        // Keep stale list; the error banner already explains.
-      });
-  }, []);
-
   const allBoards = useMemo(() => {
     const seen = new Map<string, DashboardRoom>();
     for (const room of [...rooms, ...teamRooms]) seen.set(room.id, room);
@@ -109,97 +102,71 @@ export function DashboardPage() {
   const favoriteRoomIds = new Set(getFavoriteRoomIds());
   const needle = query.trim().toLowerCase();
 
-  const filtered = allBoards.filter((room) => {
+  const hiddenIds = new Set(trash.filter((entry) => entry.hidden).map((entry) => entry.id));
+  const available = allBoards.filter((room) => !hiddenIds.has(room.id));
+  const matches = (room: { name: string; id: string }) =>
+    !needle || `${room.name} ${room.id}`.toLowerCase().includes(needle);
+  const filtered = available.filter((room) => {
     if (tab === 'starred' && !favoriteRoomIds.has(room.id)) return false;
     if (!showArchived && isRoomArchived(room.id)) return false;
-    if (needle && !`${room.name} ${room.id}`.toLowerCase().includes(needle))
-      return false;
-    return true;
+    return matches(room);
   });
 
-  const createBoard = useCallback(
-    async (name: string, d2?: string) => {
-      try {
-        const meta = await createRoom({ name }, getSessionToken() ?? undefined);
-        if (d2) {
-          try {
-            window.sessionStorage.setItem(`eunoia:template-d2:${meta.id}`, d2);
-          } catch {
-            // Best-effort handoff; the board still opens empty.
-          }
-        }
-        router.push(`/board?room=${encodeURIComponent(meta.id)}`);
-      } catch (createError) {
-        setError(
-          createError instanceof Error
-            ? createError.message
-            : 'Could not create a board.',
-        );
-      }
-    },
-    [router],
-  );
+  async function openNewBoard(task: () => Promise<void>) {
+    if (openingRef.current) return;
+    openingRef.current = true;
+    setOpening(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await task();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not open the board. Try again.');
+      openingRef.current = false;
+      setOpening(false);
+    }
+  }
 
-  const moveToTrash = useCallback(
-    async (room: DashboardRoom) => {
-      const confirmed = window.confirm(
-        `Move “${room.name}” to Trash? You can restore it from local trash for 30 days.`,
-      );
-      if (!confirmed) return;
+  async function createBoard(name: string, content?: { kind: 'template-d2' | 'import-board'; data: string }) {
+    const meta = await createRoom({ name }, getSessionToken() ?? undefined);
+    if (content) {
       try {
-        await deleteRoom(room.id, undefined, getSessionToken() ?? undefined);
+        window.sessionStorage.setItem(`eunoia:${content.kind}:${meta.id}`, content.data);
       } catch {
-        // Server delete is best-effort (offline rooms have no counterpart).
+        throw new Error('The board was created, but your browser could not store the import. Try a smaller file or free up browser storage.');
       }
-      const next = [
-        { id: room.id, name: room.name, deletedAt: Date.now() },
-        ...readTrash(),
-      ].slice(0, 50);
-      try {
-        window.localStorage.setItem(TRASH_KEY, JSON.stringify(next));
-      } catch {
-        // Best-effort.
-      }
+    }
+    router.push(`/board?room=${encodeURIComponent(meta.id)}`);
+  }
+
+  function updateTrash(room: { id: string; name: string }, hide: boolean) {
+    const remaining = readTrash().filter((entry) => entry.id !== room.id);
+    const next = hide
+      ? [{ id: room.id, name: room.name, deletedAt: Date.now(), hidden: true as const }, ...remaining]
+      : remaining;
+    try {
+      window.localStorage.setItem(TRASH_KEY, JSON.stringify(next));
       setTrash(next);
-      setNotice(`Moved “${room.name}” to Trash.`);
-      refresh();
-    },
-    [refresh],
-  );
+      setError(null);
+      setNotice(hide ? `Moved “${room.name}” to Trash on this device.` : `Removed “${room.name}” from Trash.`);
+    } catch {
+      setError('Could not update Trash. Check that this browser allows local storage and try again.');
+    }
+  }
 
-  const onImportFile = useCallback(
-    async (file: File) => {
-      const text = await file.text();
-      if (file.name.toLowerCase().endsWith('.d2')) {
-        const d2 = parseD2Import(text);
-        if (!d2) {
-          setError('That D2 file is empty.');
-          return;
-        }
-        await createBoard(file.name.replace(/\.d2$/i, ''), d2);
-        return;
-      }
+  async function onImportFile(file: File) {
+    const text = await file.text();
+    const name = file.name.replace(/\.(d2|json)$/i, '') || 'Imported board';
+    if (file.name.toLowerCase().endsWith('.d2')) {
+      const d2 = parseD2Import(text);
+      if (!d2) throw new Error('That D2 file is empty.');
+      await createBoard(name, { kind: 'template-d2', data: d2 });
+    } else {
       const parsed = parseBoardExport(text);
-      if (!parsed) {
-        setError('That file is not an Eunoia board export (.json).');
-        return;
-      }
-      const meta = await createRoom(
-        { name: file.name.replace(/\.json$/i, '') || 'Imported board' },
-        getSessionToken() ?? undefined,
-      );
-      try {
-        window.sessionStorage.setItem(
-          `eunoia:import-board:${meta.id}`,
-          JSON.stringify(parsed),
-        );
-      } catch {
-        // Best-effort handoff.
-      }
-      router.push(`/board?room=${encodeURIComponent(meta.id)}&import=1`);
-    },
-    [createBoard, router],
-  );
+      if (!parsed) throw new Error('Choose an Eunoia board export (.json) or a D2 file (.d2).');
+      await createBoard(name, { kind: 'import-board', data: JSON.stringify(parsed) });
+    }
+  }
 
   if (loading) {
     return (
@@ -227,15 +194,15 @@ export function DashboardPage() {
         </div>
         <h1 style={styles.h1}>Boards</h1>
         <p style={styles.muted}>
-          Personal, team, and recent boards. Star favorites, archive what is
-          done, and restore from Trash within 30 days.
+          Personal and team boards. Stars, archives, and Trash are saved on this device.
         </p>
+        {opening && <p role="status" style={styles.muted}>Opening your board…</p>}
         {error ? (
           <p role="alert" style={styles.error}>
             {error}
           </p>
         ) : null}
-        {notice ? <p style={styles.notice}>{notice}</p> : null}
+        {notice ? <p role="status" style={styles.notice}>{notice}</p> : null}
         <div style={styles.controls}>
           <input
             value={query}
@@ -259,7 +226,7 @@ export function DashboardPage() {
                   }}
                 >
                   {value === 'boards'
-                    ? `All (${allBoards.length})`
+                    ? `All (${available.length})`
                     : value === 'starred'
                       ? 'Starred'
                       : value === 'recent'
@@ -269,17 +236,18 @@ export function DashboardPage() {
               ),
             )}
           </div>
-          <label style={styles.checkbox}>
+          {tab !== 'trash' && <label style={styles.checkbox}>
             <input
               type="checkbox"
               checked={showArchived}
               onChange={(event) => setShowArchived(event.target.checked)}
             />
             Show archived
-          </label>
+          </label>}
           <button
             type="button"
             style={styles.secondaryButton}
+            disabled={opening}
             onClick={() => importInputRef.current?.click()}
           >
             Import JSON / D2
@@ -292,25 +260,15 @@ export function DashboardPage() {
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = '';
-              if (file) void onImportFile(file).catch(() => {});
+              if (file) void openNewBoard(() => onImportFile(file));
             }}
           />
         </div>
 
         {tab === 'trash' ? (
-          <TrashList
-            trash={trash}
-            onClear={() => {
-              try {
-                window.localStorage.removeItem(TRASH_KEY);
-              } catch {
-                // Best-effort.
-              }
-              setTrash([]);
-            }}
-          />
+          <TrashList trash={trash.filter(matches)} searching={!!needle} onRestore={(entry) => updateTrash(entry, false)} />
         ) : tab === 'recent' ? (
-          <RecentList />
+          <RecentList recent={getRecentRooms().filter((room) => !hiddenIds.has(room.id) && (showArchived || !isRoomArchived(room.id)) && matches(room))} searching={!!needle} />
         ) : (
           <ul style={styles.grid}>
             {filtered.map((room) => (
@@ -322,14 +280,14 @@ export function DashboardPage() {
                   {room.name}
                 </Link>
                 <p style={styles.cardMeta}>
-                  {room.tier} · {room.workspaceId ? 'Team' : 'Personal'}
+                  {room.workspaceId ? 'Team' : 'Personal'}
                   {room.hasPassword ? ' · Locked' : ''}
                   {room.visitedAt
                     ? ` · ${new Date(room.visitedAt).toLocaleDateString()}`
                     : ''}
                 </p>
-                {room.tags.length > 0 ? (
-                  <p style={styles.tags}>{room.tags.join(' · ')}</p>
+                {getRoomTags(room.id).length > 0 ? (
+                  <p style={styles.tags}>{getRoomTags(room.id).join(' · ')}</p>
                 ) : null}
                 <div style={styles.cardActions}>
                   <button
@@ -337,7 +295,7 @@ export function DashboardPage() {
                     style={styles.link}
                     onClick={() => {
                       toggleRoomFavorite(room.id);
-                      refresh();
+                      refreshLocalPreferences((tick) => tick + 1);
                     }}
                     aria-pressed={favoriteRoomIds.has(room.id)}
                   >
@@ -348,7 +306,7 @@ export function DashboardPage() {
                     style={styles.link}
                     onClick={() => {
                       toggleRoomArchived(room.id);
-                      refresh();
+                      refreshLocalPreferences((tick) => tick + 1);
                     }}
                   >
                     {isRoomArchived(room.id) ? 'Unarchive' : 'Archive'}
@@ -356,7 +314,7 @@ export function DashboardPage() {
                   <button
                     type="button"
                     style={{ ...styles.link, color: '#e5484d' }}
-                    onClick={() => void moveToTrash(room)}
+                    onClick={() => updateTrash(room, true)}
                   >
                     Trash
                   </button>
@@ -382,7 +340,8 @@ export function DashboardPage() {
                 <button
                   type="button"
                   style={styles.primaryButton}
-                  onClick={() => void createBoard(template.name, template.d2)}
+                  disabled={opening}
+                  onClick={() => void openNewBoard(() => createBoard(template.name, { kind: 'template-d2', data: template.d2 }))}
                 >
                   Use template
                 </button>
@@ -397,68 +356,37 @@ export function DashboardPage() {
 
 function TrashList({
   trash,
-  onClear,
+  onRestore,
+  searching,
 }: {
   trash: LocalTrashEntry[];
-  onClear: () => void;
+  onRestore: (entry: LocalTrashEntry) => void;
+  searching: boolean;
 }) {
   if (trash.length === 0)
-    return (
-      <p style={styles.muted}>Trash is empty. Deleted boards land here.</p>
-    );
+    return <p style={styles.muted}>{searching ? 'No matching boards in Trash.' : 'Trash is empty.'}</p>;
   return (
     <div>
-      <p style={styles.muted}>
-        Trash is local-first for 30 days; server copies are hard-deleted on
-        move. Restoring recreates the board under a new id.
-      </p>
+      <p style={styles.muted}>Restore a board to show it on this device again. Teammates can still open it while it’s in Trash.</p>
       <ul style={styles.grid}>
         {trash.map((entry) => (
-          <li key={`${entry.id}-${entry.deletedAt}`} style={styles.card}>
+          <li key={entry.id} style={styles.card}>
             <h3 style={styles.cardTitle}>{entry.name}</h3>
-            <p style={styles.cardMeta}>
-              Deleted {new Date(entry.deletedAt).toLocaleString()}
-            </p>
-            <RestoreButton entry={entry} />
+            <p style={styles.cardMeta}>{entry.hidden ? 'Moved to Trash' : 'Deleted'} {new Date(entry.deletedAt).toLocaleString()}</p>
+            {!entry.hidden && <p style={styles.muted}>This older entry contains only the board name. Its contents cannot be restored from Trash.</p>}
+            <button type="button" style={styles.secondaryButton} onClick={() => onRestore(entry)}>
+              {entry.hidden ? 'Restore board' : 'Dismiss entry'}
+            </button>
           </li>
         ))}
       </ul>
-      <button type="button" style={styles.secondaryButton} onClick={onClear}>
-        Empty trash
-      </button>
     </div>
   );
 }
 
-function RestoreButton({ entry }: { entry: LocalTrashEntry }) {
-  const router = useRouter();
-  return (
-    <button
-      type="button"
-      style={styles.primaryButton}
-      onClick={() =>
-        void createRoom({ name: entry.name }, getSessionToken() ?? undefined)
-          .then((meta) =>
-            router.push(`/board?room=${encodeURIComponent(meta.id)}`),
-          )
-          .catch(() => {})
-      }
-    >
-      Restore as new board
-    </button>
-  );
-}
-
-function RecentList() {
-  const recent = getRecentRooms();
-  const session = loadSession();
+function RecentList({ recent, searching }: { recent: ReturnType<typeof getRecentRooms>; searching: boolean }) {
   if (recent.length === 0)
-    return (
-      <p style={styles.muted}>
-        No recent boards yet.{' '}
-        {!session ? 'Sign in to sync recents across devices.' : ''}
-      </p>
-    );
+    return <p style={styles.muted}>{searching ? 'No matching recent boards.' : 'Boards you open on this device appear here.'}</p>;
   return (
     <ul style={styles.grid}>
       {recent.map((room) => (
@@ -528,7 +456,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 14,
     minWidth: 220,
   },
-  tabs: { display: 'flex', gap: 6 },
+  tabs: { display: 'flex', gap: 6, flexWrap: 'wrap' },
   tab: {
     border: '1px solid #e3e2ea',
     background: '#fff',
@@ -537,12 +465,16 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     cursor: 'pointer',
   },
-  tabActive: { background: '#e8eef6', color: '#2458a6', borderColor: '#b9c9df' },
+  tabActive: {
+    background: '#e8eef6',
+    color: '#2458a6',
+    borderColor: '#b9c9df',
+  },
   checkbox: { display: 'flex', gap: 6, fontSize: 13, alignItems: 'center' },
   grid: {
     listStyle: 'none',
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 240px), 1fr))',
     gap: 12,
     padding: 0,
     margin: '0 0 24px',
@@ -556,7 +488,7 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: 'column',
     gap: 6,
   },
-  cardTitle: { fontWeight: 700, fontSize: 15, color: '#252747' },
+  cardTitle: { overflowWrap: 'anywhere', fontWeight: 700, fontSize: 15, color: '#252747' },
   cardMeta: { fontSize: 12, color: '#6b6e86', margin: 0 },
   tags: { fontSize: 12, color: '#2458a6', margin: 0 },
   cardActions: { display: 'flex', gap: 12, marginTop: 4 },

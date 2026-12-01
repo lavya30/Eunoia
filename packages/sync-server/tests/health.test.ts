@@ -189,15 +189,6 @@ describe('groupRoute', () => {
       'POST /api/rooms/:roomId/move',
     );
     expect(groupRoute('GET', '/api/audit')).toBe('GET /api/audit');
-    expect(groupRoute('GET', '/api/billing/prices')).toBe(
-      'GET /api/billing/prices',
-    );
-    expect(groupRoute('POST', '/api/billing/checkout')).toBe(
-      'POST /api/billing/checkout',
-    );
-    expect(groupRoute('GET', '/api/billing/invoices')).toBe(
-      'GET /api/billing/invoices',
-    );
     expect(groupRoute('GET', '/nope')).toBe('OTHER');
   });
 });

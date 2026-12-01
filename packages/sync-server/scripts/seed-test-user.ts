@@ -1,11 +1,7 @@
 /**
  * Seed a full-access test user (development only — never production or CI).
  *
- * Creates (or finds) a user by email and elevates them to ENTERPRISE, which
- * passes every tier gate: elk/tala engines, the community node cap, room
- * tier ceilings, all export formats, and the top AI quota (2000/mo).
- * Tiers only change via the billing webhook in production; this script
- * writes to the database directly, so it must never run outside dev.
+ * Creates or updates a local account for development.
  *
  * Run from `packages/sync-server/`:
  *   bun scripts/seed-test-user.ts [--email=tester@eunoia.dev]

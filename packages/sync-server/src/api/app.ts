@@ -11,9 +11,8 @@ import {
   suggestLayoutD2,
 } from '../ai.js';
 import { type AuditStore, recordAudit } from '../audit.js';
-import type { BillingDeps } from '../billing.js';
 import type { Config } from '../config.js';
-import { CompileRequestError, compileD2, type Tier } from '../d2-compiler.js';
+import { CompileRequestError, compileD2 } from '../d2-compiler.js';
 import {
   type DependencyCheck,
   type HealthChecks,
@@ -73,7 +72,6 @@ import {
   type WorkspaceStore,
 } from '../workspaces.js';
 import {
-  CheckoutSchema,
   CompileRequestSchema,
   CreateFolderSchema,
   CreateRoomSchema,
@@ -138,17 +136,6 @@ function r2Error(set: { status?: unknown }, error: unknown) {
     error: error instanceof Error ? error.message : 'Image storage failed',
     code: 'R2_ERROR',
   };
-}
-
-const TIER_RANK: Record<Tier, number> = {
-  COMMUNITY: 0,
-  PRO: 1,
-  ENTERPRISE: 2,
-};
-
-/** Higher of two tiers — a user's subscription travels into rooms. */
-export function higherTier(a: Tier, b: Tier): Tier {
-  return TIER_RANK[a] >= TIER_RANK[b] ? a : b;
 }
 
 /**
@@ -321,8 +308,6 @@ export type ApiDeps = {
   startedAt?: number;
   /** Release string for /health and /readyz. Defaults to package version. */
   version?: string;
-  /** Billing provider and stores. */
-  billing?: BillingDeps;
   /** Workspace/folder/membership store. Workspace routes 503 without it. */
   workspaces?: WorkspaceStore;
   /** Monthly AI generation counters. AI routes 503 without it. */
@@ -394,24 +379,6 @@ async function requireWorkspaceRole(
   return { workspaceId, role };
 }
 
-/**
- * Seat budget for a workspace: the owner's subscription seats, defaulting
- * to 1 (owner only) without one. The owner occupies the first seat, so an
- * invite is allowed only while `1 + members < limit`. This is what finally
- * enforces the recorded-but-unenforced subscription `seats` count.
- */
-async function workspaceSeatLimit(
-  billing: BillingDeps | undefined,
-  users: UserStore,
-  ownerId: string,
-): Promise<number> {
-  if (!billing) return 1;
-  const owner = await users.findById(ownerId);
-  if (!owner) return 1;
-  const sub = await billing.subscriptionStore.findByUserId(owner.id);
-  return sub?.seats ?? 1;
-}
-
 const skippedCheck = async (): Promise<DependencyCheck> => ({
   status: 'skipped',
 });
@@ -466,16 +433,13 @@ export function createApiApp(
   };
 
   /**
-   * Shared AI-assist pipeline for generate + suggest-layout: tier/quota
-   * resolution, Jev pre-gate, LLM call, advisory post-QA, quota accounting.
+   * Shared AI-assist pipeline for generate + suggest-layout: room access and quota
+   * checks, Jev pre-gate, LLM call, advisory post-QA, quota accounting.
    * Returns an explicit status so routes stay thin.
    */
   async function runAiAssist(
     args: AiAssistRequest,
   ): Promise<{ status: number; body: unknown }> {
-    // Tier travels like compile: the higher of room and caller tier,
-    // which also selects the monthly quota below.
-    let tier: Tier = args.caller.tier;
     if (args.roomId) {
       const access = await requestRoomAccess(
         manager,
@@ -488,16 +452,15 @@ export function createApiApp(
         'read',
       );
       if ('body' in access) return { status: access.status, body: access.body };
-      tier = higherTier(access.room.tier, tier);
     }
     const used = await args.aiUsage.getUsage(args.caller.id, currentMonth());
-    const quota = AI_QUOTA[tier];
+    const quota = AI_QUOTA;
     if (used >= quota) {
       metrics.incAi('quota_exhausted');
       return {
         status: 429,
         body: {
-          error: `Monthly AI quota exhausted (${used}/${quota}). Upgrade for a higher budget.`,
+          error: `Monthly AI quota exhausted (${used}/${quota}).`,
           code: 'QUOTA_EXHAUSTED',
         },
       };
@@ -727,42 +690,32 @@ export function createApiApp(
         // bounded and never throws, so this endpoint always answers.
         const [database, redis, compiler, imageStorage, jev] =
           await Promise.all([
-            health.checkDatabase().catch(
-              (): DependencyCheck => ({
-                status: 'error',
-                detail: 'check failed',
-              }),
-            ),
-            health.checkRedis().catch(
-              (): DependencyCheck => ({
-                status: 'error',
-                detail: 'check failed',
-              }),
-            ),
-            health.checkCompiler().catch(
-              (): DependencyCheck => ({
-                status: 'error',
-                detail: 'check failed',
-              }),
-            ),
+            health.checkDatabase().catch((): DependencyCheck => ({
+              status: 'error',
+              detail: 'check failed',
+            })),
+            health.checkRedis().catch((): DependencyCheck => ({
+              status: 'error',
+              detail: 'check failed',
+            })),
+            health.checkCompiler().catch((): DependencyCheck => ({
+              status: 'error',
+              detail: 'check failed',
+            })),
             (health.checkImageStorage
               ? health.checkImageStorage()
               : Promise.resolve(imageStorageCheck(config))
-            ).catch(
-              (): DependencyCheck => ({
-                status: 'error',
-                detail: 'check failed',
-              }),
-            ),
+            ).catch((): DependencyCheck => ({
+              status: 'error',
+              detail: 'check failed',
+            })),
             (health.checkJev
               ? health.checkJev()
               : Promise.resolve(jevCheck(config))
-            ).catch(
-              (): DependencyCheck => ({
-                status: 'error',
-                detail: 'check failed',
-              }),
-            ),
+            ).catch((): DependencyCheck => ({
+              status: 'error',
+              detail: 'check failed',
+            })),
           ]);
         const readiness = summarizeReadiness(
           database,
@@ -799,26 +752,13 @@ export function createApiApp(
           return validationError(parsed.error);
         }
         const input = parsed.data;
-        // Authenticated users own their rooms and inherit their tier unless
-        // they explicitly choose otherwise. Client identity and tier are
-        // never taken at face value: ownerId is forced to the caller, and an
-        // explicitly requested tier above the caller's is rejected.
         const user = await requestUser(
           users,
           headers as Record<string, string | undefined>,
           ticketSecret,
         );
         const callerTier = user?.tier ?? 'COMMUNITY';
-        if (input.tier && TIER_RANK[input.tier] > TIER_RANK[callerTier]) {
-          set.status = 403;
-          return {
-            error: `The '${input.tier}' tier requires a Pro or Enterprise account`,
-            code: 'TIER_UPGRADE_REQUIRED',
-            details: { tier: input.tier },
-          };
-        }
-        // Anonymous callers must not be able to claim an arbitrary ownerId
-        // (impersonating another user's rooms for griefing or tier games):
+        // Anonymous callers must not be able to claim an arbitrary ownerId:
         // ownership is forced to "anonymous" and claimed later via PATCH.
         // Workspace rooms additionally require membership: anonymous
         // callers can never create into a workspace.
@@ -999,17 +939,6 @@ export function createApiApp(
           if ('body' in ownership) {
             set.status = ownership.status;
             return ownership.body;
-          }
-          if (
-            input.tier &&
-            TIER_RANK[input.tier] > TIER_RANK[ownership.owner.tier]
-          ) {
-            set.status = 403;
-            return {
-              error: `The '${input.tier}' tier requires a Pro or Enterprise account`,
-              code: 'TIER_UPGRADE_REQUIRED',
-              details: { tier: input.tier },
-            };
           }
           // Anonymous rooms are claimed by the first authenticated patch;
           // only established owners may transfer to someone else, and only
@@ -1318,15 +1247,6 @@ export function createApiApp(
         }
         const input = parsed.data;
         const engine = input.engine ?? 'dagre';
-        // Tier is resolved server-side and never trusted from the client: the
-        // higher of the room's stored tier and the caller's user tier wins,
-        // defaulting to COMMUNITY. Locked rooms additionally require a ticket.
-        const caller = await requestUser(
-          users,
-          headers as Record<string, string | undefined>,
-          ticketSecret,
-        );
-        let tier: Tier = caller?.tier ?? 'COMMUNITY';
         if (input.roomId) {
           const access = await requestRoomAccess(
             manager,
@@ -1342,7 +1262,6 @@ export function createApiApp(
             set.status = access.status;
             return access.body;
           }
-          tier = higherTier(access.room.tier, tier);
         }
         const started = Date.now();
         try {
@@ -1351,8 +1270,6 @@ export function createApiApp(
             {
               compilerUrl: config.d2CompilerUrl,
               isDevelopment: config.nodeEnv !== 'production',
-              tier,
-              nodeLimit: config.d2CommunityNodeLimit,
             },
           );
           metrics.observeCompileDuration(engine, Date.now() - started);
@@ -1961,17 +1878,6 @@ export function createApiApp(
           set.status = 401;
           return { error: 'Authentication required', code: 'AUTH_REQUIRED' };
         }
-        if (
-          parsed.data.tier &&
-          TIER_RANK[parsed.data.tier] > TIER_RANK[user.tier]
-        ) {
-          set.status = 403;
-          return {
-            error: `The '${parsed.data.tier}' tier requires a Pro or Enterprise account`,
-            code: 'TIER_UPGRADE_REQUIRED',
-            details: { tier: parsed.data.tier },
-          };
-        }
         const workspace = await workspaces.createWorkspace({
           name: parsed.data.name,
           ownerId: user.id,
@@ -2162,27 +2068,6 @@ export function createApiApp(
             return {
               error: 'Invited user not found',
               code: 'USER_NOT_FOUND',
-            };
-          }
-          const workspace = await workspaces.getWorkspace(params.workspaceId);
-          // Seat enforcement: the owner's subscription seats cover the
-          // owner plus every membership. Community (no subscription) fits
-          // the owner alone, so team invites are the Pro upsell moment.
-          const limit = await workspaceSeatLimit(
-            deps.billing,
-            users,
-            workspace?.ownerId ?? '',
-          );
-          const alreadyMember = await workspaces.getMembership(
-            params.workspaceId,
-            invitee.id,
-          );
-          const used = 1 + (await workspaces.countMembers(params.workspaceId));
-          if (!alreadyMember && used >= limit) {
-            set.status = 403;
-            return {
-              error: `Seat limit reached (${used}/${limit}). Upgrade the workspace owner's subscription to invite more members.`,
-              code: 'SEATS_EXHAUSTED',
             };
           }
           const membership = await workspaces.upsertMembership({
@@ -2595,179 +2480,6 @@ export function createApiApp(
           return updated;
         },
       )
-      .get('/api/billing/prices', async ({ set }) => {
-        const billing = deps.billing;
-        if (!billing) {
-          set.status = 503;
-          return {
-            error: 'Billing is not configured',
-            code: 'BILLING_NOT_CONFIGURED',
-          };
-        }
-        return { prices: billing.provider.plans() };
-      })
-      .post('/api/billing/checkout', async ({ body, headers, set }) => {
-        const billing = deps.billing;
-        if (!billing) {
-          set.status = 503;
-          return {
-            error: 'Billing is not configured',
-            code: 'BILLING_NOT_CONFIGURED',
-          };
-        }
-        const user = await requestUser(
-          users,
-          headers as Record<string, string | undefined>,
-          ticketSecret,
-        );
-        if (!user) {
-          set.status = 401;
-          return { error: 'Authentication required', code: 'AUTH_REQUIRED' };
-        }
-        const parsed = CheckoutSchema.safeParse(body);
-        if (!parsed.success) {
-          set.status = 400;
-          return validationError(parsed.error);
-        }
-        // Unknown prices are a client error (400), not a provider outage:
-        // retired or mistyped price keys fail here either way.
-        const knownPrice = billing.provider
-          .plans()
-          .some((plan) => plan.key === parsed.data.priceKey);
-        if (!knownPrice) {
-          set.status = 400;
-          return {
-            error: `Unknown price: ${parsed.data.priceKey}`,
-            code: 'INVALID_PRICE',
-          };
-        }
-        try {
-          const result = await billing.provider.createCheckoutSession(
-            user.id,
-            parsed.data.priceKey,
-            parsed.data.seats,
-            { email: user.email },
-          );
-          return result;
-        } catch (error) {
-          set.status = 500;
-          return {
-            error: error instanceof Error ? error.message : 'Checkout failed',
-            code: 'CHECKOUT_FAILED',
-          };
-        }
-      })
-      .post('/api/billing/cancel', async ({ headers, set }) => {
-        // Razorpay has no customer portal: cancellation is a server-side
-        // call (at cycle end, so paid access runs out naturally). The
-        // webhook downgrades the tier when the subscription ends.
-        const billing = deps.billing;
-        if (!billing) {
-          set.status = 503;
-          return {
-            error: 'Billing is not configured',
-            code: 'BILLING_NOT_CONFIGURED',
-          };
-        }
-        const user = await requestUser(
-          users,
-          headers as Record<string, string | undefined>,
-          ticketSecret,
-        );
-        if (!user) {
-          set.status = 401;
-          return { error: 'Authentication required', code: 'AUTH_REQUIRED' };
-        }
-        const sub = await billing.subscriptionStore.findByUserId(user.id);
-        if (!sub?.providerSubId) {
-          set.status = 400;
-          return {
-            error: 'No active billing subscription',
-            code: 'NO_SUBSCRIPTION',
-          };
-        }
-        try {
-          const result = await billing.provider.cancelSubscription(
-            sub.providerSubId,
-          );
-          return result;
-        } catch (error) {
-          set.status = 500;
-          return {
-            error: error instanceof Error ? error.message : 'Cancel failed',
-            code: 'CANCEL_FAILED',
-          };
-        }
-      })
-      .get('/api/billing/subscription', async ({ headers, set }) => {
-        const billing = deps.billing;
-        if (!billing) {
-          set.status = 503;
-          return {
-            error: 'Billing is not configured',
-            code: 'BILLING_NOT_CONFIGURED',
-          };
-        }
-        const user = await requestUser(
-          users,
-          headers as Record<string, string | undefined>,
-          ticketSecret,
-        );
-        if (!user) {
-          set.status = 401;
-          return { error: 'Authentication required', code: 'AUTH_REQUIRED' };
-        }
-        const subscription = await billing.subscriptionStore.findByUserId(
-          user.id,
-        );
-        return { subscription: subscription ?? null, userTier: user.tier };
-      })
-      .get('/api/billing/invoices', async ({ headers, set }) => {
-        // Invoice history is derived from the local subscription record
-        // (Razorpay emails itemized receipts per charge; there is no local
-        // invoice ledger to reconcile against). Returns zero or more rows
-        // so the Billing page can render history without provider secrets
-        // ever reaching the browser.
-        const billing = deps.billing;
-        if (!billing) {
-          set.status = 503;
-          return {
-            error: 'Billing is not configured',
-            code: 'BILLING_NOT_CONFIGURED',
-          };
-        }
-        const user = await requestUser(
-          users,
-          headers as Record<string, string | undefined>,
-          ticketSecret,
-        );
-        if (!user) {
-          set.status = 401;
-          return { error: 'Authentication required', code: 'AUTH_REQUIRED' };
-        }
-        const subscription = await billing.subscriptionStore.findByUserId(
-          user.id,
-        );
-        if (!subscription) return { invoices: [] };
-        const plan = billing.provider
-          .plans()
-          .find((entry) => entry.key === subscription.priceKey);
-        return {
-          invoices: [
-            {
-              id: subscription.id,
-              priceKey: subscription.priceKey,
-              seats: subscription.seats,
-              status: subscription.status,
-              currency: plan?.currency ?? 'USD',
-              pricePerSeat: plan?.pricePerSeat ?? null,
-              periodEnd: subscription.periodEnd,
-              createdAt: subscription.createdAt,
-              note: 'Itemized receipts are emailed by Razorpay per charge.',
-            },
-          ],
-        };
-      })
       .get('/api/audit', async ({ headers, query, set }) => {
         const user = await requestUser(
           users,

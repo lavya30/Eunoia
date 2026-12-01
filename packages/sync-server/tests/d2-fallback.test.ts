@@ -62,8 +62,6 @@ describe('D2 local fallback layout', () => {
       {
         compilerUrl: undefined,
         isDevelopment: true,
-        tier: 'COMMUNITY',
-        nodeLimit: 30,
       },
     );
     expect(result.fallback).toBe(true);
@@ -77,25 +75,9 @@ describe('D2 local fallback layout', () => {
         {
           compilerUrl: undefined,
           isDevelopment: false,
-          tier: 'COMMUNITY',
-          nodeLimit: 30,
         },
       ),
     ).rejects.toMatchObject({ code: 'D2_COMPILER_UNAVAILABLE' });
   });
 
-  test('enforces the Community node cap on fallback layouts', async () => {
-    const source = Array.from({ length: 5 }, (_, i) => `n${i}`).join('\n');
-    await expect(
-      compileD2(
-        { source },
-        {
-          compilerUrl: undefined,
-          isDevelopment: true,
-          tier: 'COMMUNITY',
-          nodeLimit: 3,
-        },
-      ),
-    ).rejects.toMatchObject({ code: 'TIER_UPGRADE_REQUIRED' });
-  });
 });

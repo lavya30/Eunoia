@@ -71,7 +71,6 @@ describe('workspace HTTP API', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       new MemoryWorkspaceStore(),
     );
     await new Promise<void>((resolve) =>
@@ -140,7 +139,7 @@ describe('workspace HTTP API', () => {
     expect(res.status).toBe(401);
   });
 
-  test('Community owners cannot invite: seats exhausted at 1', async () => {
+  test('Owners can invite members', async () => {
     const owner = await register('seats@test.com');
     const stranger = await register('stranger@test.com');
     const { workspace } = await createWorkspace(owner.token);
@@ -153,24 +152,15 @@ describe('workspace HTTP API', () => {
         body: JSON.stringify({ userId: stranger.user.id, role: 'EDITOR' }),
       },
     );
-    expect(invite.status).toBe(403);
-    expect(((await invite.json()) as { code: string }).code).toBe(
-      'SEATS_EXHAUSTED',
-    );
+    expect(invite.status).toBe(201);
   });
 
   test('VIEWER cannot invite, EDITOR cannot manage members', async () => {
     const owner = await register('roles@test.com');
     const { workspace } = await createWorkspace(owner.token);
-    // Bypass the seat gate by seeding memberships directly at the store
-    // level: this test targets role gating, not billing.
     const second = await register('second@test.com');
     const third = await register('third@test.com');
 
-    // Owner invites via direct store would skip HTTP; instead give the
-    // workspace fake seats by promoting through updateTier-independent
-    // means: fresh Community workspaces have 1 seat, so use PATCH-free
-    // role checks against forbidden paths.
     const viewerInvite = await fetch(
       `${baseUrl}/api/workspaces/${workspace.id}/members`,
       {
@@ -312,36 +302,15 @@ describe('workspace HTTP API', () => {
   });
 
   test('workspace members sync locked rooms without a ticket', async () => {
-    // NOTE: this test needs its own server: the owner requires a seat
-    // budget above Community, granted here by a fake billing provider
-    // (no network; the Razorpay provider shape is what matters).
-    const fakeProvider = {
-      name: 'test',
-      plans: () => [
-        { key: 'pro', name: 'Pro', pricePerSeat: 1200, currency: 'usd' },
-      ],
-      createCheckoutSession: async () => ({
-        url: 'https://test/checkout',
-        sessionId: 'cs_test',
-      }),
-      cancelSubscription: async () => ({ status: 'cancelled' }),
-      verifyWebhook: () => true,
-      parseEvent: (raw: Uint8Array) =>
-        JSON.parse(new TextDecoder().decode(raw)),
-    };
-    const paid = createSyncServer(
+    const team = createSyncServer(
       testConfig(),
       new MemorySnapshotStore(),
-      undefined,
-      undefined,
-      undefined,
-      { provider: fakeProvider },
     );
     await new Promise<void>((resolve) =>
-      paid.server.listen(0, '127.0.0.1', resolve),
+      team.server.listen(0, '127.0.0.1', resolve),
     );
     try {
-      const addr = paid.server.address();
+      const addr = team.server.address();
       if (!addr || typeof addr === 'string')
         throw new Error('Server did not bind');
       const base = `http://127.0.0.1:${addr.port}`;
@@ -358,36 +327,19 @@ describe('workspace HTTP API', () => {
           })
         ).json()) as { user: { id: string }; token: string };
 
-      const owner = await reg('paid-owner@test.com');
-      const member = await reg('paid-member@test.com');
-      const outsider = await reg('paid-outsider@test.com');
-
-      // Grant the owner 5 seats through the (fake) billing webhook.
-      const upgrade = await fetch(`${base}/api/billing/webhook`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          eventId: 'evt_seats_1',
-          type: 'subscription.activated',
-          userId: owner.user.id,
-          customerId: 'cus_paid',
-          subscriptionId: 'sub_paid',
-          seats: 5,
-          status: 'active',
-        }),
-      });
-      expect(upgrade.status).toBe(200);
+      const owner = await reg('team-owner@test.com');
+      const member = await reg('team-member@test.com');
+      const outsider = await reg('team-outsider@test.com');
 
       const wsRes = await fetch(`${base}/api/workspaces`, {
         method: 'POST',
         headers: authed(owner.token),
-        body: JSON.stringify({ name: 'Paid team' }),
+        body: JSON.stringify({ name: 'Shared team' }),
       });
       const { workspace } = (await wsRes.json()) as {
         workspace: { id: string };
       };
 
-      // Invite now fits the seat budget.
       const invite = await fetch(
         `${base}/api/workspaces/${workspace.id}/members`,
         {
@@ -481,7 +433,7 @@ describe('workspace HTTP API', () => {
       anon.socket.close();
       outside.socket.close();
     } finally {
-      await paid.close();
+      await team.close();
     }
   });
 
@@ -569,7 +521,6 @@ describe('workspace HTTP API', () => {
     const unconfigured = createSyncServer(
       testConfig(),
       new MemorySnapshotStore(),
-      undefined,
       undefined,
       undefined,
       undefined,

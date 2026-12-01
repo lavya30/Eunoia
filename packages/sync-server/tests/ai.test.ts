@@ -29,11 +29,6 @@ describe('extractD2', () => {
 });
 
 describe('AI quota accounting', () => {
-  test('tiers have ascending budgets', () => {
-    expect(AI_QUOTA.COMMUNITY).toBeLessThan(AI_QUOTA.PRO);
-    expect(AI_QUOTA.PRO).toBeLessThan(AI_QUOTA.ENTERPRISE);
-  });
-
   test('memory store counts per user per month', async () => {
     const store = new MemoryAiUsageStore();
     expect(await store.getUsage('u1', '2026-09')).toBe(0);
@@ -224,7 +219,7 @@ describe('POST /api/ai/generate', () => {
     expect(body.d2).toBe('web -> db');
     expect(body.model).toBe('test-model');
     expect(body.quota.used).toBe(1);
-    expect(body.quota.limit).toBe(AI_QUOTA.COMMUNITY);
+    expect(body.quota.limit).toBe(AI_QUOTA);
   });
 
   test('enforces the monthly quota with 429', async () => {
@@ -235,7 +230,7 @@ describe('POST /api/ai/generate', () => {
       return originalFetch(url as string, init as RequestInit);
     }) as typeof fetch;
 
-    for (let i = 0; i < AI_QUOTA.COMMUNITY; i += 1) {
+    for (let i = 0; i < AI_QUOTA; i += 1) {
       const res = await generate(token, { prompt: `diagram ${i}` });
       expect(res.status).toBe(200);
     }
@@ -419,7 +414,7 @@ describe('POST /api/ai/suggest-layout', () => {
     expect(body.d2).toBe('direction: right\na -> b');
     expect(body.model).toBe('test-model');
     expect(body.quota.used).toBe(1);
-    expect(body.quota.limit).toBe(AI_QUOTA.COMMUNITY);
+    expect(body.quota.limit).toBe(AI_QUOTA);
   });
 
   test('shares the monthly quota with generation', async () => {
@@ -430,7 +425,7 @@ describe('POST /api/ai/suggest-layout', () => {
       return originalFetch(url as string, init as RequestInit);
     }) as typeof fetch;
 
-    for (let i = 0; i < AI_QUOTA.COMMUNITY; i += 1) {
+    for (let i = 0; i < AI_QUOTA; i += 1) {
       const viaGenerate = i % 2 === 0;
       const res = viaGenerate
         ? await originalFetch(`${baseUrl}/api/ai/generate`, {

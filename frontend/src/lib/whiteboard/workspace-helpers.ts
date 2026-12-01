@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { ApiError } from './rooms-api';
 import type { Folder, WorkspaceRole } from './workspaces-api';
 
 export function roleBadge(role: WorkspaceRole): string {
@@ -31,11 +30,7 @@ export function useGuardedWorkspace() {
       try {
         await task();
       } catch (err) {
-        setError(
-          err instanceof ApiError && err.code === 'SEATS_EXHAUSTED'
-            ? 'Seat limit reached. Upgrade to Pro to invite more members.'
-            : workspaceErrorMessage(err, label),
-        );
+        setError(workspaceErrorMessage(err, label));
       } finally {
         setBusy(false);
       }

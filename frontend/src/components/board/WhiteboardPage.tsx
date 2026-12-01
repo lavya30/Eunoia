@@ -184,7 +184,6 @@ import {
   svgStringToPngBlob,
 } from '@/lib/whiteboard/export/pipeline';
 import { embedRemoteImages } from '@/lib/whiteboard/export/embed-images';
-import { isProTier } from '@/lib/whiteboard/export/tier';
 import {
   THUMB_CAPTURE_DEBOUNCE_MS,
   captureThumbnailBlob,
@@ -4969,15 +4968,8 @@ export function WhiteboardPage({
     return () => element.removeEventListener('wheel', onWheelNative);
   }, []);
 
-  /* ── Export helpers (Export Pro: full-board, image-embed, vector PDF) ── */
+  /* ── Export helpers (More export formats: full-board, image-embed, vector PDF) ── */
   const roomTier = roomMeta?.tier;
-  const requirePro = useCallback(() => {
-    if (isProTier(roomTier)) return true;
-    setBoardError(
-      'Export Pro (PDF, bundle ZIP, GIF) needs a Pro or Enterprise room. Upgrade the room tier to unlock it — PNG, SVG, and JSON stay free.',
-    );
-    return false;
-  }, [roomTier]);
 
   /** Full-board SVG clone framed to content bounds (not the viewport). */
   const prepareExportClone = useCallback(() => {
@@ -5113,7 +5105,7 @@ export function WhiteboardPage({
   }, [exportBusy, exportTicket, nodes, boardTitle, prepareExportClone, roomId]);
 
   const exportAsPDF = useCallback(async () => {
-    if (exportBusy || !requirePro()) return;
+    if (exportBusy) return;
     setExportBusy('pdf');
     setExportProgress('Preparing vector PDF…');
     try {
@@ -5163,13 +5155,12 @@ export function WhiteboardPage({
     exportTicket,
     nodes,
     prepareExportClone,
-    requirePro,
     roomId,
     strokes,
   ]);
 
   const exportPresentationAsPDF = useCallback(async () => {
-    if (exportBusy || presentationFrames.length === 0 || !requirePro()) return;
+    if (exportBusy || presentationFrames.length === 0) return;
     setExportBusy('pdf');
     setExportProgress('Preparing presentation slides PDF…');
     try {
@@ -5225,13 +5216,12 @@ export function WhiteboardPage({
     nodes,
     prepareExportClone,
     presentationFrames,
-    requirePro,
     roomId,
     strokes,
   ]);
 
   const exportAsBundle = useCallback(async () => {
-    if (exportBusy || !requirePro()) return;
+    if (exportBusy) return;
     setExportBusy('zip');
     setExportProgress('Preparing bundle…');
     try {
@@ -5298,14 +5288,13 @@ export function WhiteboardPage({
     exportTicket,
     nodes,
     prepareExportClone,
-    requirePro,
     roomId,
     roomTier,
     strokes,
   ]);
 
   const exportAsGif = useCallback(async () => {
-    if (exportBusy || !requirePro()) return;
+    if (exportBusy) return;
     const svg = canvasRef.current;
     if (!svg) {
       setBoardError('The board canvas is not ready yet.');
@@ -5338,16 +5327,7 @@ export function WhiteboardPage({
       setExportBusy(null);
       setExportProgress(null);
     }
-  }, [
-    arrows,
-    boardTitle,
-    exportBusy,
-    exportTicket,
-    nodes,
-    requirePro,
-    roomId,
-    strokes,
-  ]);
+  }, [arrows, boardTitle, exportBusy, exportTicket, nodes, roomId, strokes]);
 
   /* ── Fit to content ── */
   const fitToContent = useCallback(() => {
@@ -6069,10 +6049,7 @@ export function WhiteboardPage({
           method: 'POST',
           headers: {
             'content-type': 'application/json',
-            // Room ticket wins when present (locked rooms reject anything
-            // else); otherwise the user token lets PRO accounts compile
-            // without a room or above a room's tier. The user token also
-            // rides along as x-user-token so both apply together.
+            // Locked rooms can use a room ticket alongside a user session.
             ...(withRoom && roomId && resolveRoomTicket()
               ? { authorization: `Bearer ${resolveRoomTicket()}` }
               : resolveUserToken()
@@ -6112,9 +6089,7 @@ export function WhiteboardPage({
           payload && typeof payload === 'object'
             ? (payload as Record<string, unknown>)
             : null;
-        // The room row may not exist yet (sync auto-creates it on connect),
-        // but `roomId` is only tier gating for Pro engines — retry as plain
-        // COMMUNITY instead of failing the compile.
+        // A new room may still be waiting for its first sync.
         if (response.status === 404 && body?.code === 'ROOM_NOT_FOUND') {
           response = await postCompile(false);
           payload = await readPayload(response);
@@ -6129,20 +6104,12 @@ export function WhiteboardPage({
         if (response.status === 401 && body?.code === 'INVALID_TOKEN') {
           clearSession();
           setSession(null);
-          throw new Error(
-            'Your sign-in expired. Sign in again to use Pro features.',
-          );
+          throw new Error('Your sign-in expired. Sign in again.');
         }
         const message =
           body && typeof body.error === 'string'
             ? body.error
             : `D2 compilation failed (${response.status}).`;
-        // The banner renders an "Upgrade to Pro" button whenever the
-        // message carries this marker (see the boardError banner below).
-        const hint =
-          body?.code === 'TIER_UPGRADE_REQUIRED'
-            ? ' This diagram needs a Pro layout engine or fewer nodes.'
-            : '';
         const details =
           body?.code === 'VALIDATION_ERROR' && Array.isArray(body?.issues)
             ? ` (${(body.issues as Array<Record<string, unknown>>)
@@ -6151,7 +6118,7 @@ export function WhiteboardPage({
                 )
                 .join('; ')})`
             : '';
-        const fullMessage = `${message}${hint}${details}`;
+        const fullMessage = `${message}${details}`;
         // Inline editor diagnostics alongside the banner (positions parsed
         // from `line:col` compiler output; tier/validation errors stay
         // banner-only).
@@ -6731,18 +6698,6 @@ export function WhiteboardPage({
                       Boards
                     </a>
                     <a
-                      href="/pricing"
-                      style={{ color: '#2458a6', fontWeight: 600 }}
-                    >
-                      Plans
-                    </a>
-                    <a
-                      href="/billing"
-                      style={{ color: '#2458a6', fontWeight: 600 }}
-                    >
-                      Billing
-                    </a>
-                    <a
                       href="/status"
                       style={{ color: '#2458a6', fontWeight: 600 }}
                     >
@@ -7003,18 +6958,13 @@ export function WhiteboardPage({
                     color: '#8a8ca3',
                   }}
                 >
-                  Export Pro
-                  {!isProTier(roomMeta?.tier) ? ' — upgrade room' : ''}
+                  More export formats
                 </div>
                 <button
                   type="button"
                   onClick={() => void exportAsPDF()}
                   disabled={exportBusy !== null}
-                  title={
-                    isProTier(roomMeta?.tier)
-                      ? 'True vector PDF with selectable text'
-                      : 'Requires a Pro or Enterprise room tier'
-                  }
+                  title={'True vector PDF with selectable text'}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -7026,12 +6976,7 @@ export function WhiteboardPage({
                     cursor: exportBusy ? 'wait' : 'pointer',
                     fontSize: 13,
                     color: '#35374a',
-                    opacity:
-                      exportBusy && exportBusy !== 'pdf'
-                        ? 0.5
-                        : !isProTier(roomMeta?.tier)
-                          ? 0.75
-                          : 1,
+                    opacity: exportBusy && exportBusy !== 'pdf' ? 0.5 : 1,
                   }}
                   onMouseEnter={(e) =>
                     (e.currentTarget.style.background = '#f5f4fa')
@@ -7041,32 +6986,13 @@ export function WhiteboardPage({
                   }
                 >
                   <Download size={15} /> Export PDF (vector)
-                  <span
-                    style={{
-                      marginLeft: 'auto',
-                      fontSize: 10,
-                      fontWeight: 800,
-                      padding: '2px 6px',
-                      borderRadius: 999,
-                      background: isProTier(roomMeta?.tier)
-                        ? '#e8eef6'
-                        : '#f1f0f6',
-                      color: isProTier(roomMeta?.tier) ? '#2458a6' : '#8a8ca3',
-                    }}
-                  >
-                    PRO
-                  </span>
                 </button>
                 {presentationFrames.length > 0 && (
                   <button
                     type="button"
                     onClick={() => void exportPresentationAsPDF()}
                     disabled={exportBusy !== null}
-                    title={
-                      isProTier(roomMeta?.tier)
-                        ? `Export all ${presentationFrames.length} slides to a multi-page PDF`
-                        : 'Requires a Pro or Enterprise room tier'
-                    }
+                    title={`Export all ${presentationFrames.length} slides to a multi-page PDF`}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -7079,12 +7005,7 @@ export function WhiteboardPage({
                       fontSize: 13,
                       color: '#4f46e5',
                       fontWeight: 600,
-                      opacity:
-                        exportBusy && exportBusy !== 'pdf'
-                          ? 0.5
-                          : !isProTier(roomMeta?.tier)
-                            ? 0.75
-                            : 1,
+                      opacity: exportBusy && exportBusy !== 'pdf' ? 0.5 : 1,
                     }}
                     onMouseEnter={(e) =>
                       (e.currentTarget.style.background = '#f5f4fa')
@@ -7095,34 +7016,13 @@ export function WhiteboardPage({
                   >
                     <Download size={15} /> Export {presentationFrames.length}{' '}
                     Slides PDF
-                    <span
-                      style={{
-                        marginLeft: 'auto',
-                        fontSize: 10,
-                        fontWeight: 800,
-                        padding: '2px 6px',
-                        borderRadius: 999,
-                        background: isProTier(roomMeta?.tier)
-                          ? '#e8eef6'
-                          : '#f1f0f6',
-                        color: isProTier(roomMeta?.tier)
-                          ? '#2458a6'
-                          : '#8a8ca3',
-                      }}
-                    >
-                      PRO
-                    </span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => void exportAsBundle()}
                   disabled={exportBusy !== null}
-                  title={
-                    isProTier(roomMeta?.tier)
-                      ? 'ZIP with PDF + PNG + SVG + JSON'
-                      : 'Requires a Pro or Enterprise room tier'
-                  }
+                  title={'ZIP with PDF + PNG + SVG + JSON'}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -7134,12 +7034,7 @@ export function WhiteboardPage({
                     cursor: exportBusy ? 'wait' : 'pointer',
                     fontSize: 13,
                     color: '#35374a',
-                    opacity:
-                      exportBusy && exportBusy !== 'zip'
-                        ? 0.5
-                        : !isProTier(roomMeta?.tier)
-                          ? 0.75
-                          : 1,
+                    opacity: exportBusy && exportBusy !== 'zip' ? 0.5 : 1,
                   }}
                   onMouseEnter={(e) =>
                     (e.currentTarget.style.background = '#f5f4fa')
@@ -7149,31 +7044,12 @@ export function WhiteboardPage({
                   }
                 >
                   <Download size={15} /> Bundle ZIP
-                  <span
-                    style={{
-                      marginLeft: 'auto',
-                      fontSize: 10,
-                      fontWeight: 800,
-                      padding: '2px 6px',
-                      borderRadius: 999,
-                      background: isProTier(roomMeta?.tier)
-                        ? '#e8eef6'
-                        : '#f1f0f6',
-                      color: isProTier(roomMeta?.tier) ? '#2458a6' : '#8a8ca3',
-                    }}
-                  >
-                    PRO
-                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void exportAsGif()}
                   disabled={exportBusy !== null}
-                  title={
-                    isProTier(roomMeta?.tier)
-                      ? 'Animated build-up replay of the board'
-                      : 'Requires a Pro or Enterprise room tier'
-                  }
+                  title={'Animated build-up replay of the board'}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -7185,12 +7061,7 @@ export function WhiteboardPage({
                     cursor: exportBusy ? 'wait' : 'pointer',
                     fontSize: 13,
                     color: '#35374a',
-                    opacity:
-                      exportBusy && exportBusy !== 'gif'
-                        ? 0.5
-                        : !isProTier(roomMeta?.tier)
-                          ? 0.75
-                          : 1,
+                    opacity: exportBusy && exportBusy !== 'gif' ? 0.5 : 1,
                   }}
                   onMouseEnter={(e) =>
                     (e.currentTarget.style.background = '#f5f4fa')
@@ -7200,21 +7071,6 @@ export function WhiteboardPage({
                   }
                 >
                   <Download size={15} /> Replay GIF
-                  <span
-                    style={{
-                      marginLeft: 'auto',
-                      fontSize: 10,
-                      fontWeight: 800,
-                      padding: '2px 6px',
-                      borderRadius: 999,
-                      background: isProTier(roomMeta?.tier)
-                        ? '#e8eef6'
-                        : '#f1f0f6',
-                      color: isProTier(roomMeta?.tier) ? '#2458a6' : '#8a8ca3',
-                    }}
-                  >
-                    PRO
-                  </span>
                 </button>
                 {exportProgress ? (
                   <div
@@ -7776,26 +7632,6 @@ export function WhiteboardPage({
             {boardError && (
               <div className="board-error" role="alert">
                 <span>{boardError}</span>
-                {boardError.includes('needs a Pro layout engine') ? (
-                  <button
-                    type="button"
-                    onClick={() => router.push('/pricing')}
-                    style={{
-                      marginLeft: 8,
-                      border: 0,
-                      borderRadius: 999,
-                      padding: '4px 12px',
-                      background: '#2458a6',
-                      color: '#fff',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    Upgrade to Pro
-                  </button>
-                ) : null}
                 <button
                   type="button"
                   aria-label="Dismiss message"

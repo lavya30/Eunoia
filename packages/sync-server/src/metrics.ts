@@ -73,13 +73,6 @@ export function groupRoute(method: string, pathname: string): string {
     return 'POST /api/rooms/:roomId/move';
   if (pathname === '/api/rooms' && upper === 'GET') return 'GET /api/rooms';
   if (pathname === '/api/audit') return 'GET /api/audit';
-  if (pathname === '/api/billing/prices') return 'GET /api/billing/prices';
-  if (pathname === '/api/billing/checkout') return 'POST /api/billing/checkout';
-  if (pathname === '/api/billing/cancel') return 'POST /api/billing/cancel';
-  if (pathname === '/api/billing/subscription')
-    return 'GET /api/billing/subscription';
-  if (pathname === '/api/billing/invoices') return 'GET /api/billing/invoices';
-  if (pathname === '/api/billing/webhook') return 'POST /api/billing/webhook';
   return 'OTHER';
 }
 

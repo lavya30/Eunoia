@@ -7,7 +7,7 @@ export type Tier = 'COMMUNITY' | 'PRO' | 'ENTERPRISE';
 export type CompileRequest = {
   source: string;
   engine?: LayoutEngine;
-  /** Optional room whose stored tier authoritatively gates this compile. */
+  /** Optional room used for room access checks. */
   roomId?: string;
   /** When true, the compiler also returns a rendered `svg` string. */
   svg?: boolean;
@@ -16,8 +16,6 @@ export type CompileRequest = {
 export type CompileOptions = {
   compilerUrl: string | undefined;
   isDevelopment: boolean;
-  tier: Tier;
-  nodeLimit: number;
 };
 
 export type CompileResponse = {
@@ -46,13 +44,6 @@ export class CompileRequestError extends Error {
   }
 }
 
-export class TierUpgradeError extends CompileRequestError {
-  constructor(message: string, details?: Record<string, unknown>) {
-    super(message, 403, 'TIER_UPGRADE_REQUIRED', details);
-    this.name = 'TierUpgradeError';
-  }
-}
-
 export class InvalidEngineError extends CompileRequestError {
   constructor(engine: unknown) {
     super(
@@ -68,9 +59,6 @@ export class InvalidEngineError extends CompileRequestError {
 }
 
 const LAYOUT_ENGINES: LayoutEngine[] = ['dagre', 'elk', 'tala'];
-
-/** ELK and TALA require PRO or ENTERPRISE (Community gets dagre + node cap). */
-const PRO_ENGINES: LayoutEngine[] = ['elk', 'tala'];
 
 const CompileResponseSchema = z
   .object({
@@ -127,35 +115,12 @@ export function parseEngine(value: unknown): LayoutEngine {
   throw new InvalidEngineError(value);
 }
 
-export function assertEngineAllowed(engine: LayoutEngine, tier: Tier): void {
-  if (tier === 'COMMUNITY' && PRO_ENGINES.includes(engine))
-    throw new TierUpgradeError(
-      `The '${engine}' layout engine requires a Pro or Enterprise tier`,
-      { engine, tier },
-    );
-}
-
-export function assertNodeCountAllowed(
-  nodeCount: number,
-  tier: Tier,
-  nodeLimit: number,
-): void {
-  if (tier === 'COMMUNITY' && nodeCount > nodeLimit)
-    throw new TierUpgradeError(
-      `Community diagrams are limited to ${nodeLimit} nodes (got ${nodeCount})`,
-      { nodeCount, limit: nodeLimit, tier },
-    );
-}
-
 export async function compileD2(
   request: CompileRequest,
   options: CompileOptions,
 ): Promise<CompileResponse> {
-  const { compilerUrl, isDevelopment, tier, nodeLimit } = options;
+  const { compilerUrl, isDevelopment } = options;
   const engine = parseEngine(request.engine);
-  // Gate the engine before touching the compiler so denied tiers never
-  // spend (or spoof) a compile, including in fallback mode.
-  assertEngineAllowed(engine, tier);
   if (!compilerUrl) {
     if (!isDevelopment) {
       throw new CompileRequestError(
@@ -165,7 +130,6 @@ export async function compileD2(
       );
     }
     const fallback = fallbackLayout(request.source, engine);
-    assertNodeCountAllowed(fallback.nodes.length, tier, nodeLimit);
     return fallback;
   }
 
@@ -178,7 +142,6 @@ export async function compileD2(
       body: JSON.stringify({
         source: request.source,
         engine,
-        tier,
         svg: request.svg ?? false,
       }),
       signal: AbortSignal.timeout(15_000),
@@ -200,17 +163,15 @@ export async function compileD2(
     if (!parsed.success)
       throw new Error('D2 compiler returned an invalid response');
     const compiled = parsed.data;
-    assertNodeCountAllowed(compiled.nodes.length, tier, nodeLimit);
     return compiled;
   } catch (error) {
-    // Client-facing compile failures (tier gating, bad engine, compiler
+    // Client-facing compile failures (bad engine, compiler
     // diagnostics) always propagate so the route can return their
     // status/code. Only unexpected failures fall back to a local layout in
     // development; production surfaces the compiler failure.
     if (error instanceof CompileRequestError) throw error;
     if (isDevelopment) {
       const fallback = fallbackLayout(request.source, engine);
-      assertNodeCountAllowed(fallback.nodes.length, tier, nodeLimit);
       return {
         ...fallback,
         error:

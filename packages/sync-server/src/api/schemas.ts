@@ -135,16 +135,6 @@ export const RegisterUserSchema = z
   })
   .strict();
 
-export const CheckoutSchema = z
-  .object({
-    priceKey: z.string().trim().min(1).default('pro'),
-    // Capped: per-seat billing with unbounded quantities is a one-line
-    // API call away from absurd invoices; workspace invites enforce
-    // against this count, so 100 is generous headroom.
-    seats: z.coerce.number().int().positive().max(100).default(1),
-  })
-  .strict();
-
 export const LoginUserSchema = z
   .object({
     email: z.string().trim().toLowerCase().email().max(MAX_ROOM_ID_LENGTH),
