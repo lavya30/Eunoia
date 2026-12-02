@@ -8,7 +8,11 @@ import type { RoomClient } from './types.js';
 export class WebSocketHandler {
   constructor(private readonly manager: RoomManager) {}
 
-  async handle(socket: RoomClient['socket'], roomId: string): Promise<void> {
+  async handle(
+    socket: RoomClient['socket'],
+    roomId: string,
+    readOnly = false,
+  ): Promise<void> {
     const room = await this.manager.getOrCreate(roomId);
     // The socket may have died while the room was loading: never register
     // ghosts that pin the room and defeat idle eviction.
@@ -18,6 +22,7 @@ export class WebSocketHandler {
     }
     const client: RoomClient = {
       id: randomUUID(),
+      readOnly,
       socket,
       send: (data) => {
         if (socket.readyState === WebSocket.OPEN) socket.send(data);

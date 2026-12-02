@@ -302,10 +302,7 @@ describe('workspace HTTP API', () => {
   });
 
   test('workspace members sync locked rooms without a ticket', async () => {
-    const team = createSyncServer(
-      testConfig(),
-      new MemorySnapshotStore(),
-    );
+    const team = createSyncServer(testConfig(), new MemorySnapshotStore());
     await new Promise<void>((resolve) =>
       team.server.listen(0, '127.0.0.1', resolve),
     );
@@ -442,6 +439,12 @@ describe('workspace HTTP API', () => {
     const outsider = await register('deloutsider@test.com');
     const { workspace } = await createWorkspace(owner.token);
 
+    const room = await app.manager.createRoom({
+      ownerId: owner.user.id,
+      workspaceId: workspace.id,
+      folderId: 'folder-a',
+    });
+
     const forbidden = await fetch(`${baseUrl}/api/workspaces/${workspace.id}`, {
       method: 'DELETE',
       headers: auth(outsider.token),
@@ -453,6 +456,11 @@ describe('workspace HTTP API', () => {
       headers: auth(owner.token),
     });
     expect(ok.status).toBe(204);
+    expect(await app.manager.getRoomMetadata(room.id)).toMatchObject({
+      ownerId: owner.user.id,
+      workspaceId: null,
+      folderId: null,
+    });
   });
 
   test('moving room between workspaces clears old folder and enforces folder ownership', async () => {

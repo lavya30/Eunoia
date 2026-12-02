@@ -35,7 +35,6 @@ import { WebSocketHandler } from './WebSocketHandler.js';
 import {
   MemoryWorkspaceStore,
   PrismaWorkspaceStore,
-  roleAtLeast,
   type WorkspaceStore,
 } from './workspaces.js';
 
@@ -176,7 +175,13 @@ export function createSyncServer(
   });
 
   server.on('upgrade', (req, socket, head) => {
-    const roomId = getRoomId(req);
+    let roomId: string | undefined;
+    try {
+      roomId = getRoomId(req);
+    } catch {
+      socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      return;
+    }
     if (!roomId) {
       socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
       socket.destroy();
@@ -188,10 +193,10 @@ export function createSyncServer(
       req.headers as Record<string, string | undefined>,
       { ticket: queryTicket },
     );
-    const acceptUpgrade = () => {
+    const acceptUpgrade = (readOnly = false) => {
       wsServer.handleUpgrade(req, socket, head, (ws) => {
         logger.debug({ roomId }, 'ws upgrade accepted');
-        void handler.handle(ws, roomId).catch(() => {
+        void handler.handle(ws, roomId, readOnly).catch(() => {
           // No client was registered, but getOrCreate may have
           // materialized the room: release it so a failing room id
           // cannot pin an empty room until the idle timeout.
@@ -205,19 +210,19 @@ export function createSyncServer(
     const authorizeWorkspaceSocket = async (
       targetRoomId: string,
       userToken: string,
-    ): Promise<boolean> => {
+    ): Promise<'VIEWER' | 'EDITOR' | 'ADMIN' | null> => {
       const userId = verifyUserToken(ticketSecret, userToken);
-      if (!userId) return false;
+      if (!userId) return null;
       const room = await manager.getRoomMetadata(targetRoomId);
-      if (!room?.workspaceId || !workspaces) return false;
+      if (!room?.workspaceId || !workspaces) return null;
       const ws = await workspaces.getWorkspace(room.workspaceId);
-      if (!ws) return false;
-      if (ws.ownerId === userId) return true;
+      if (!ws) return null;
+      if (ws.ownerId === userId) return 'ADMIN';
       const membership = await workspaces.getMembership(
         room.workspaceId,
         userId,
       );
-      return roleAtLeast(membership?.role ?? null, 'VIEWER');
+      return membership?.role ?? null;
     };
     void authorizeRoom(manager, roomId, ticket, queryTicket, ticketSecret)
       .then(async (access) => {
@@ -227,12 +232,12 @@ export function createSyncServer(
           // token used for HTTP). Members at VIEWER+ pass; everyone else
           // keeps the 401.
           const userToken = url.searchParams.get('userToken') ?? undefined;
-          if (
-            userToken &&
-            (await authorizeWorkspaceSocket(roomId, userToken))
-          ) {
+          const role = userToken
+            ? await authorizeWorkspaceSocket(roomId, userToken)
+            : null;
+          if (role) {
             metrics.incWsUpgrade('member');
-            acceptUpgrade();
+            acceptUpgrade(role === 'VIEWER');
             return;
           }
           metrics.incWsUpgrade('locked');

@@ -172,7 +172,6 @@ describe('HTTP API', () => {
     expect(payload.fallback).toBe(true);
     expect(payload.nodes.length).toBeGreaterThan(0);
   });
-
 });
 
 describe('Room images', () => {
@@ -577,6 +576,43 @@ describe('Snapshot history', () => {
       { method: 'POST' },
     );
     expect(unknown.status).toBe(404);
+  });
+
+  test('viewer sync requests receive room state without merging viewer edits', async () => {
+    const room = new Room(
+      'view-only',
+      new Y.Doc(),
+      new SnapshotWorker('view-only', new MemorySnapshotStore(), 1000),
+    );
+    const peerDoc = new Y.Doc();
+    const replies: unknown[] = [];
+    const viewer: RoomClient = {
+      id: 'viewer',
+      readOnly: true,
+      socket: { close() {} } as RoomClient['socket'],
+      send: (message) => {
+        replies.push(message);
+      },
+    };
+    try {
+      room.addClient(viewer);
+      replies.length = 0;
+      peerDoc.getMap('board').set('draft', 'local');
+      for (const write of [
+        syncProtocol.writeSyncStep1,
+        syncProtocol.writeSyncStep2,
+      ]) {
+        const packet = encoding.createEncoder();
+        encoding.writeVarUint(packet, 0);
+        write(packet, peerDoc);
+        room.handleBinaryMessage(encoding.toUint8Array(packet), viewer);
+      }
+      expect(replies).toHaveLength(1);
+      expect(room.doc.getMap('board').has('draft')).toBe(false);
+    } finally {
+      peerDoc.destroy();
+      await room.dispose();
+    }
   });
 
   test('room content actually rolls back', async () => {
@@ -1252,7 +1288,6 @@ describe('User auth', () => {
     expect(room.ownerId).toBe(user.id);
     expect(room.tier).toBe('COMMUNITY');
 
-
     // Anonymous creation still defaults as before.
     const anon = await post('/api/rooms', { name: 'Anon' });
     expect(((await anon.json()) as Record<string, unknown>).ownerId).toBe(
@@ -1369,6 +1404,54 @@ const describePg =
     : describe.skip;
 
 describePg('Prisma store safety', () => {
+  test('pruning keeps recent snapshots, including one saved during the prune', async () => {
+    const { PrismaClient } = await import('@prisma/client');
+    const { PrismaSnapshotStore } = await import('../src/RoomLoader.js');
+    const prisma = new PrismaClient({ datasources: { db: { url: pgUrl } } });
+    const roomId = crypto.randomUUID();
+    const row = (id: string) => ({
+      id,
+      roomId,
+      docVersion: id,
+      data: Buffer.from([1]),
+    });
+    const concurrent = row(crypto.randomUUID());
+    const prior = row(crypto.randomUUID());
+    const expired = row(crypto.randomUUID());
+    const client = prisma.$extends({
+      query: {
+        snapshot: {
+          async deleteMany({ args, query }) {
+            await prisma.snapshot.create({ data: concurrent });
+            return query(args);
+          },
+        },
+      },
+    });
+    const store = new PrismaSnapshotStore(client as unknown as typeof prisma, {
+      maxPerRoom: 1,
+      retentionDays: 1,
+    });
+    try {
+      await prisma.room.create({
+        data: { id: roomId, name: 'Retention', ownerId: 'anonymous' },
+      });
+      await prisma.snapshot.createMany({
+        data: [prior, { ...expired, createdAt: new Date(0) }],
+      });
+      await store.saveSnapshot({
+        ...row(crypto.randomUUID()),
+        createdAt: new Date(),
+      });
+      expect(await store.getSnapshot(concurrent.id)).not.toBeNull();
+      expect(await store.getSnapshot(prior.id)).not.toBeNull();
+      expect(await store.getSnapshot(expired.id)).toBeNull();
+    } finally {
+      await prisma.room.deleteMany({ where: { id: roomId } });
+      await prisma.$disconnect();
+    }
+  });
+
   test('re-ensure never clobbers existing room metadata', async () => {
     const { PrismaClient } = await import('@prisma/client');
     const { PrismaSnapshotStore } = await import('../src/RoomLoader.js');
@@ -1401,5 +1484,4 @@ describePg('Prisma store safety', () => {
       await prisma.$disconnect();
     }
   });
-
 });

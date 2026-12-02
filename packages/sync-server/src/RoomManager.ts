@@ -61,7 +61,10 @@ export class RoomManager {
     // A dispose may be flushing this room's final snapshot; wait for it so
     // we don't fork a second live Room with a stale doc.
     const disposing = this.disposePromises.get(roomId);
-    if (disposing) await disposing;
+    if (disposing) {
+      await disposing;
+      return this.getOrCreate(roomId);
+    }
     const loading = this.loading.get(roomId);
     if (loading) return loading;
     const promise = this.loadRoom(roomId);
@@ -130,6 +133,10 @@ export class RoomManager {
     return this.store.getPasswordVersion(roomId);
   }
 
+  detachWorkspace(workspaceId: string): void {
+    this.store.detachWorkspace?.(workspaceId);
+  }
+
   async listRooms(filter?: {
     workspaceId?: string | null;
     ownerId?: string;
@@ -160,7 +167,11 @@ export class RoomManager {
     const snapshot = await this.store.getSnapshot(snapshotId);
     if (!snapshot || snapshot.roomId !== roomId) return false;
     const room = await this.getOrCreate(roomId);
-    await room.restoreSnapshot(snapshot);
+    try {
+      await room.restoreSnapshot(snapshot);
+    } finally {
+      this.release(roomId);
+    }
     const control = Buffer.from(
       JSON.stringify({ type: 'restore', snapshotId }),
       'utf8',
@@ -186,7 +197,7 @@ export class RoomManager {
   async remove(roomId: string): Promise<void> {
     this.cancelIdle(roomId);
     const room = this.rooms.get(roomId);
-    if (!room) return;
+    if (!room) return this.disposePromises.get(roomId);
     this.rooms.delete(roomId);
     const disposing = room.dispose();
     this.disposePromises.set(roomId, disposing);
@@ -208,6 +219,8 @@ export class RoomManager {
 
   async shutdown(): Promise<void> {
     this.closing = true;
+    await Promise.allSettled(this.loading.values());
+    await Promise.all(this.disposePromises.values());
     for (const roomId of [...this.rooms.keys()]) await this.remove(roomId);
     await this.telemetry.close();
     await this.store.close?.();

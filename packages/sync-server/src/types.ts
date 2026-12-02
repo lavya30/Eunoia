@@ -28,6 +28,7 @@ export type CursorTelemetry = {
 };
 
 export type RoomClient = {
+  readOnly?: boolean;
   id: string;
   socket: WebSocket;
   send(data: Uint8Array | string): void;

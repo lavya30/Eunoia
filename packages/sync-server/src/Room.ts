@@ -407,6 +407,13 @@ export class Room {
     if (messageType === WS_MESSAGE_SYNC) {
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, WS_MESSAGE_SYNC);
+      // Viewers can request the server state and publish presence. Neither
+      // their initial sync reply nor later edits may mutate the room.
+      if (
+        client.readOnly &&
+        decoding.peekVarUint(decoder) !== syncProtocol.messageYjsSyncStep1
+      )
+        return;
       syncProtocol.readSyncMessage(decoder, encoder, this.doc, client);
       if (encoding.length(encoder) > 1)
         client.send(encoding.toUint8Array(encoder));
@@ -433,8 +440,10 @@ export class Room {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = undefined;
     }
-    (await this.unsubscribeRedis)();
-    (await this.unsubscribeBus)();
+    await Promise.all([
+      this.unsubscribeRedis.then((unsubscribe) => unsubscribe()),
+      this.unsubscribeBus.then((unsubscribe) => unsubscribe()),
+    ]);
     for (const client of this.clients.values())
       client.socket.close(1001, 'Server shutting down');
     this.clients.clear();

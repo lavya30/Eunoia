@@ -1119,23 +1119,39 @@ export function createApiApp(
         );
         return { message: 'Password has been reset' };
       })
-      .get('/api/auth/sso/start', async ({ query, set }) => {
+      .get('/api/auth/sso/start', async ({ query, headers, set }) => {
+        const browser = query.redirect === '1';
+        const next = sanitizeNext(typeof query.next === 'string' ? query.next : null);
+        const backToLogin = (code: string) => {
+          const url = new URL('/login', config.frontendBaseUrl);
+          url.searchParams.set('error', code);
+          url.searchParams.set('next', next);
+          return Response.redirect(url, 302);
+        };
         const oidc = oidcConfig(config);
         if (!oidc) {
+          if (browser && config.frontendBaseUrl)
+            return backToLogin('sso_unconfigured');
           set.status = 503;
           return {
             error: 'Single sign-on is not configured',
             code: 'SSO_NOT_CONFIGURED',
           };
         }
-        const params = query as Record<string, unknown>;
-        const next = sanitizeNext(
-          typeof params.next === 'string' ? params.next : null,
-        );
+        // A cross-origin fetch cannot reliably install the callback cookie.
+        // Let the existing client navigate to this service before issuing it.
+        const startUrl = new URL('start', oidc.redirectUrl);
+        if (!browser && headers.origin && headers.origin !== startUrl.origin) {
+          startUrl.searchParams.set('redirect', '1');
+          startUrl.searchParams.set('next', next);
+          set.headers['cache-control'] = 'no-store';
+          return { url: startUrl.href };
+        }
         let discovery: Awaited<ReturnType<typeof discoveryDocument>>;
         try {
           discovery = await discoveryDocument(oidc.issuer);
         } catch {
+          if (browser && config.frontendBaseUrl) return backToLogin('sso_provider_error');
           set.status = 502;
           return {
             error: 'Identity provider is unreachable',
@@ -1162,6 +1178,12 @@ export function createApiApp(
         set.headers['set-cookie'] =
           `eunoia_oauth_state=${sealed}; Path=/api/auth/sso/callback; Max-Age=600; HttpOnly; SameSite=Lax` +
           (config.nodeEnv === 'production' ? '; Secure' : '');
+        set.headers['cache-control'] = 'no-store';
+        if (browser) {
+          set.status = 302;
+          set.headers.location = authorize.toString();
+          return '';
+        }
         return { url: authorize.toString() };
       })
       .get('/api/auth/sso/callback', async ({ query, headers, set }) => {
@@ -1987,6 +2009,7 @@ export function createApiApp(
             };
           }
           await workspaces.deleteWorkspace(params.workspaceId);
+          manager.detachWorkspace(params.workspaceId);
           await recordAudit(deps.audit, {
             actorId: user.id,
             workspaceId: params.workspaceId,

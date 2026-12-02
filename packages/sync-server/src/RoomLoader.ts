@@ -82,6 +82,8 @@ export interface SnapshotStore {
   getPasswordHash(roomId: string): Promise<string | null>;
   /** Password rotation counter; null when the room does not exist. */
   getPasswordVersion(roomId: string): Promise<number | null>;
+  /** Memory stores emulate the database foreign keys on workspace deletion. */
+  detachWorkspace?(workspaceId: string): void;
   deleteRoom?(roomId: string): Promise<void>;
   close?(): Promise<void>;
 }
@@ -220,6 +222,13 @@ export class MemorySnapshotStore implements SnapshotStore {
     return this.passwordVersions.get(roomId) ?? 0;
   }
 
+  detachWorkspace(workspaceId: string): void {
+    for (const [id, room] of this.rooms) {
+      if (room.workspaceId === workspaceId)
+        this.rooms.set(id, { ...room, workspaceId: null, folderId: null });
+    }
+  }
+
   async deleteRoom(roomId: string): Promise<void> {
     this.rooms.delete(roomId);
     this.history.delete(roomId);
@@ -286,32 +295,22 @@ export class PrismaSnapshotStore implements SnapshotStore {
     const cutoff = new Date(
       Date.now() - this.retention.retentionDays * 86_400_000,
     );
-    const [newest, recent, inWindow] = await Promise.all([
-      this.prisma.snapshot.findFirst({
-        where: { roomId },
-        orderBy: { createdAt: 'desc' },
-        select: { id: true },
-      }),
-      this.prisma.snapshot.findMany({
-        where: { roomId },
-        orderBy: { createdAt: 'desc' },
-        take: this.retention.maxPerRoom,
-        select: { id: true },
-      }),
-      this.prisma.snapshot.findMany({
-        where: { roomId, createdAt: { gte: cutoff } },
-        select: { id: true },
-      }),
-    ]);
-    const keep = new Set<string>();
-    if (newest) keep.add(newest.id);
-    for (const item of recent) keep.add(item.id);
-    for (const item of inWindow) keep.add(item.id);
-    if (keep.size > 0) {
-      await this.prisma.snapshot.deleteMany({
-        where: { roomId, id: { notIn: [...keep] } },
-      });
-    }
+    const recent = await this.prisma.snapshot.findMany({
+      where: { roomId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.max(1, this.retention.maxPerRoom),
+      select: { id: true },
+    });
+    if (!recent.length) return;
+    // Apply the age condition at deletion time. A concurrent writer's fresh
+    // snapshot may not have existed when we read the newest IDs.
+    await this.prisma.snapshot.deleteMany({
+      where: {
+        roomId,
+        createdAt: { lt: cutoff },
+        id: { notIn: recent.map(({ id }) => id) },
+      },
+    });
   }
 
   async ensureRoom(
