@@ -1580,6 +1580,10 @@ export function WhiteboardPage({
       const rect = element.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         setSvgPixelSize({ width: rect.width, height: rect.height });
+        setCanvasViewport({
+          width: (rect.width / rect.height) * WORLD_VIEWPORT.height,
+          height: WORLD_VIEWPORT.height,
+        });
       }
     };
     update();
@@ -1590,7 +1594,7 @@ export function WhiteboardPage({
       observer.disconnect();
       window.removeEventListener('resize', update);
     };
-  }, []);
+  }, [roomId, roomStatus]);
 
   const animateCameraTo = useCallback((target: Camera, durationMs = 380) => {
     const start = cameraRef.current;
@@ -1814,22 +1818,6 @@ export function WhiteboardPage({
     [session],
   );
   const [syncNonce, setSyncNonce] = useState(0);
-
-  useEffect(() => {
-    if (!canvasRef.current) return;
-
-    const resizeObserver = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      if (width === 0 || height === 0) return;
-      setCanvasViewport({
-        width: (width / height) * WORLD_VIEWPORT.height,
-        height: WORLD_VIEWPORT.height,
-      });
-    });
-
-    resizeObserver.observe(canvasRef.current);
-    return () => resizeObserver.disconnect();
-  }, []);
 
   useEffect(() => {
     if (!roomId) return;
@@ -2693,6 +2681,12 @@ export function WhiteboardPage({
 
   const resetCamera = useCallback(() => {
     setCamera(INITIAL_CAMERA);
+  }, []);
+
+  const focusTextEditor = useCallback((element: HTMLTextAreaElement | null) => {
+    if (!element) return;
+    element.focus();
+    element.select();
   }, []);
 
   const handleNodeEdit = useCallback(
@@ -3653,7 +3647,10 @@ export function WhiteboardPage({
         };
       }
 
-      canvasRef.current.setPointerCapture(event.pointerId);
+      // Keep clicks on the selected element so its double-click editor can open.
+      const captureTarget =
+        activeTool === 'select' ? event.currentTarget : canvasRef.current;
+      captureTarget.setPointerCapture(event.pointerId);
     },
     [
       activeColor,
@@ -8171,12 +8168,8 @@ export function WhiteboardPage({
             {/* In-place text editing overlay */}
             {activeEditingNode && editingNode && activeEditingNodeScreenPos && (
               <textarea
-                ref={(el) => {
-                  if (el) {
-                    el.focus();
-                    el.select();
-                  }
-                }}
+                key={editingNode.id}
+                ref={focusTextEditor}
                 value={editingNode.value}
                 placeholder={
                   activeEditingNode.shape === 'text'

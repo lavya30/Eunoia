@@ -268,7 +268,15 @@ export function CanvasNode({
             )}
           </g>
         </>
-      ) : isText ? null : (
+      ) : isText ? (
+        <rect
+          x={node.x}
+          y={node.y}
+          width={node.width}
+          height={node.height}
+          fill="transparent"
+        />
+      ) : (
         <rect
           className="node-body"
           x={node.x}
