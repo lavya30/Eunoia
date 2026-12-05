@@ -77,6 +77,37 @@ describe('room ownership authorization', () => {
     return (await res.json()) as { user: { id: string }; token: string };
   }
 
+  test('throttled registrations return a browser-readable retry delay', async () => {
+    const responses = await Promise.all(
+      Array.from({ length: 12 }, (_, i) =>
+        fetch(`${baseUrl}/api/auth/register/?attempt=${i}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-forwarded-for': `192.0.2.${i}`,
+          },
+          body: '{}',
+        }),
+      ),
+    );
+    expect(
+      responses.filter((r) => r.status === 400).length,
+    ).toBeGreaterThanOrEqual(5);
+    const throttled = responses.find((r) => r.status === 429);
+    expect(throttled).toBeDefined();
+    if (!throttled) return;
+    expect((await throttled.json()).code).toBe('RATE_LIMITED');
+    expect(Number(throttled.headers.get('retry-after'))).toBeWithin(1, 60);
+    expect(throttled.headers.get('access-control-expose-headers')).toBe(
+      'Retry-After',
+    );
+    expect(
+      (await fetch(`${baseUrl}/api/auth/register`, { method: 'OPTIONS' }))
+        .status,
+    ).toBe(204);
+    expect((await fetch(`${baseUrl}/api/auth/me`)).status).toBe(401);
+  });
+
   test('anonymous creation cannot claim an arbitrary ownerId', async () => {
     const res = await fetch(`${baseUrl}/api/rooms`, {
       method: 'POST',

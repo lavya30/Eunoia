@@ -97,6 +97,8 @@ jobs:
         run: bun run typecheck
 
       - name: Test
+        env:
+          TEST_REDIS_URL: redis://127.0.0.1:6379
         run: bun test
 
   # ──────────────────────────────────────────────

@@ -9,6 +9,7 @@ import { MemoryAiUsageStore, PrismaAiUsageStore } from './ai.js';
 import type { ApiDeps } from './api/app.js';
 import { BodyTooLargeError, handleApiRequest } from './api/routes.js';
 import { MemoryAuditStore, PrismaAuditStore } from './audit.js';
+import { AuthRateLimiter } from './auth-rate-limit.js';
 import type { Config } from './config.js';
 import { loadConfig } from './config.js';
 import { defaultHealthChecks, type HealthChecks } from './health.js';
@@ -151,9 +152,11 @@ export function createSyncServer(
     audit,
     log: logger,
   };
+  const authRateLimiter = new AuthRateLimiter(config.redisUrl);
   const server = createServer((req, res) => {
     void handleApiRequest(req, res, manager, apiConfig, images, users, {
       apiDeps,
+      authRateLimiter,
       log: logger,
     }).catch((error) => {
       // Oversized bodies get their own status: a 400 would look like a
@@ -276,6 +279,7 @@ export function createSyncServer(
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       );
+    authRateLimiter.close();
   };
   return { server, manager, close };
 }

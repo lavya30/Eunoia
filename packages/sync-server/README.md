@@ -25,6 +25,12 @@ Rooms accept an optional password (`POST /api/rooms` with `password`, minimum 8 
 
 The implementation targets the available Node 20 runtime and uses only Node-compatible APIs. Node 22+ remains the production target from the PRD.
 
+## Auth rate limits
+
+Each client IP gets a separate budget per endpoint per minute. Login, password reset and room unlock allow 10 requests each. Registration and forgot-password allow 5 each. SSO start and callback allow 30 each. Profile reads allow 120 and profile updates allow 30. Room unlocks share one budget across rooms. A throttled request returns HTTP 429 with code `RATE_LIMITED` and a `Retry-After` header in seconds.
+
+By default the server uses the socket peer address. Behind a single reverse proxy, set `AUTH_TRUSTED_PROXY_IP` to its IP and configure it to append the connecting client's address to `X-Forwarded-For` or overwrite that header. Replicas sharing `REDIS_URL` share counters. Without Redis, or while it is unavailable, each server enforces its own budget.
+
 ## Observability
 
 - `GET /health` is cheap liveness (`status`, `version`, `uptimeSec`,
